@@ -1,5 +1,7 @@
 # xbox-native
 
+![xbox-native](docs/assets/xbox-native-banner.png)
+
 [English](README.md)
 
 Projeto de recompilação nativa offline para o **Xbox original**. O objetivo é iniciar os jogos pela dashboard original, preservar os saves e voltar à mesma sessão.
