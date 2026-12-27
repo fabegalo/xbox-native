@@ -1,0 +1,20 @@
+name: Native checks
+on: [push, pull_request]
+permissions:
+  contents: read
+
+jobs:
+  library:
+    strategy:
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: cmake -S . -B .local/build -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build .local/build --config Release
+      - run: ctest --test-dir .local/build -C Release --output-on-failure --no-tests=error
+      - run: cmake --install .local/build --config Release --prefix .local/install

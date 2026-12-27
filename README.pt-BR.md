@@ -1,0 +1,29 @@
+# xbox-native
+
+[English](README.md)
+
+Projeto de recompilação nativa offline para o **Xbox original**. O objetivo é iniciar os jogos pela dashboard original, preservar os saves e voltar à mesma sessão.
+
+**Em desenvolvimento inicial.** A primeira ferramenta cria a biblioteca local. A inicialização do console, a preparação dos executáveis e a execução de jogos ainda estão por implementar.
+
+## Criar a biblioteca
+
+Use CMake 3.20 ou superior e um compilador C++20. Na raiz do repositório, com um gerador de configuração única como o Ninja, execute
+
+```sh
+cmake -S . -B .local/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build .local/build
+ctest --test-dir .local/build --output-on-failure
+.local/build/xbox-native init .
+```
+
+Com o Visual Studio, omita `-G Ninja`, compile com `--config Release`, teste com `-C Release` e execute `.local/build/Release/xbox-native.exe init .`.
+
+| Pasta | O que colocar |
+| --- | --- |
+| `games/` | Imagens de disco ou jogos extraídos, um diretório por jogo extraído |
+| `bios/` | Cópias das BIOS do Xbox original, separadas por revisão |
+
+Para usar outra pasta gravável, substitua o `.` depois de `init` pelo caminho desejado. Repetir o comando preserva os arquivos existentes. O Git ignora as duas pastas de entrada na raiz do repositório. Mantenha os originais e os dados pessoais em privado.
+
+[Estado do projeto](STATUS.md) · [BSD 3-Clause](LICENSE)
