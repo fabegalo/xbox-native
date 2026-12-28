@@ -1,11 +1,11 @@
 """Stage a validated XDVDFS file tree without writing to the original disc."""
-import os
+import ntpath
 from pathlib import PureWindowsPath
 import shutil
 
 
 def component(text):
-    reserved = (os.path.isreserved(text) if hasattr(os.path, "isreserved")
+    reserved = (ntpath.isreserved(text) if hasattr(ntpath, "isreserved")
                 else PureWindowsPath(text).is_reserved())
     if (not text or text in (".", "..") or text.endswith((" ", ".")) or reserved
             or any(ord(c) < 32 or c in '<>:"/\\|?*' for c in text)):

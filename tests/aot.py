@@ -80,7 +80,9 @@ class Preparation(unittest.TestCase):
 
     def test_disc_names(self):
         self.assertEqual(disc.component("sound bank"), "sound bank")
-        for name in ("", ".", "..", "x.. ", "/root", "C:system", "x\\y", "nul.bin", "file.", "a\0"):
+        self.assertEqual(disc.component("COM10.xbe"), "COM10.xbe")
+        for name in ("", ".", "..", "x.. ", "/root", "C:system", "x\\y", "nul.bin",
+                     "Lpt1.xbe", "CON", "file.", "a\0"):
             with self.assertRaises(ValueError):
                 disc.component(name)
 
