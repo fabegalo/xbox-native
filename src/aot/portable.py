@@ -51,9 +51,9 @@ def development_environment():
 
 
 def request_build_tools():
-    message = ("A preparaÃƒÂ§ÃƒÂ£o precisa das ferramentas C++ da Microsoft e do Windows SDK. "
+    message = ("A preparaÃƒÆ’Ã‚Â§ÃƒÆ’Ã‚Â£o precisa das ferramentas C++ da Microsoft e do Windows SDK. "
                "Abrir o instalador oficial com os componentes selecionados? "
-               "O Windows pode solicitar permissÃƒÂ£o de administrador.")
+               "O Windows pode solicitar permissÃƒÆ’Ã‚Â£o de administrador.")
     if ctypes.windll.user32.MessageBoxW(None, message, "xbox-native", 0x124) != 6:
         raise RuntimeError("Preparation cancelled before installing build tools")
     # Let Microsoft's signed bootstrapper handle licensing, elevation and progress.
@@ -102,7 +102,50 @@ def check():
     print("Native AOT tools ready")
 
 
+def interactive():
+    """Run only this installation's CLI commands, with Windows argument parsing."""
+    from ctypes import wintypes as win
+    split = ctypes.windll.shell32.CommandLineToArgvW
+    split.argtypes = (win.LPCWSTR, ctypes.POINTER(ctypes.c_int))
+    split.restype = ctypes.POINTER(win.LPWSTR)
+    free = ctypes.windll.kernel32.LocalFree
+    free.argtypes = (win.HLOCAL,)
+    free.restype = win.HLOCAL
+    programs = ("init", "inspect", "identify", "dashboard", "check", "prepare", "run")
+    print("Xbox native | CLI\n"
+          "  check                  Check bundled preparation tools\n"
+          '  prepare "input" "out"  Compile your XBE or disc image\n'
+          '  run "out/session"      Start a prepared session\n'
+          "  init, inspect, identify, dashboard, exit\n"
+          "Quote paths with spaces. Type exit to close.")
+    while True:
+        try:
+            line = input("xbox-native> ").strip()
+        except (EOFError, KeyboardInterrupt):
+            return 0
+        if line in ("exit", "quit"):
+            return 0
+        if not line:
+            continue
+        count = ctypes.c_int()
+        values = split("xbox-native " + line, ctypes.byref(count))
+        if not values:
+            raise ctypes.WinError()
+        try:
+            args = values[1:count.value]
+        finally:
+            free(values)
+        if args and args[0] in programs:
+            result = sp.run([BIN / "xbox-native.exe", *args])
+            if result.returncode:
+                print(f"Command returned {result.returncode}")
+        else:
+            print("Available commands:", ", ".join(programs), "exit")
+
+
 def main():
+    if len(sys.argv) == 1:
+        return interactive()
     if sys.argv[1:] == ["check"]:
         check()
         return 0

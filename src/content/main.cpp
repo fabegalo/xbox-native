@@ -43,8 +43,8 @@ static int staged_command(int argc, wchar_t** argv) {
 #ifdef _WIN32
 int wmain(int argc, wchar_t** argv) {
 #ifdef XBOX_PORTABLE_AOT
-    if (argc > 1 && (fs::path(argv[1]) == "prepare" || fs::path(argv[1]) == "run"
-                     || fs::path(argv[1]) == "check")) {
+    if (argc == 1 || (argc > 1 && (fs::path(argv[1]) == "prepare" || fs::path(argv[1]) == "run"
+                     || fs::path(argv[1]) == "check"))) {
         try {
             return staged_command(argc, argv);
         } catch (const std::exception& e) {
@@ -56,6 +56,10 @@ int wmain(int argc, wchar_t** argv) {
 #else
 int main(int argc, char** argv) {
 #endif
+    if (argc == 2 && fs::path(argv[1]) == "--version") {
+        std::cout << NATIVE_VERSION << '\n';
+        return 0;
+    }
     if (argc == 3) {
         try {
             const fs::path command(argv[1]);
