@@ -24,6 +24,10 @@ target_compile_definitions(xbox-aot PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_include_directories(xbox-aot PRIVATE "${WORK}" "${WORK}/gen" "${SDK}/templates/runtime")
 target_compile_options(xbox-aot PRIVATE /bigobj /utf-8 /W0)
 target_compile_options(xbox-aot PRIVATE /O2 /clang:-fno-strict-aliasing)
+# Guest registers are statically initialized C TLS in this executable. Avoid
+# Clang's per-access checks for late-loaded DLLs in translated code only.
+set_source_files_properties(${translated} "${WORK}/observed.c" PROPERTIES
+    COMPILE_OPTIONS "/Zc:tlsGuards-")
 target_link_options(xbox-aot PRIVATE /STACK:16777216)
 target_link_libraries(xbox-aot PRIVATE xboxrecomp user32 advapi32 ws2_32 ole32 oleaut32
     shell32 shlwapi bcrypt winmm dbghelp gdi32 d3d11 dxgi dxguid d3dcompiler xinput

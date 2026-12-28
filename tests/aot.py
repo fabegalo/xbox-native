@@ -358,6 +358,20 @@ class Preparation(unittest.TestCase):
                     prepare.run(bundle)
                 path.write_bytes(b"original")
 
+    def test_build_options_invalidate_prepared_code(self):
+        with tempfile.TemporaryDirectory() as folder:
+            bundle = Path(folder)
+            (bundle / prepare.HOST).touch()
+            (bundle / "source.xbe").touch()
+            with patch.object(prepare, "ROOT", bundle):
+                for name in prepare.CONTRACT:
+                    (bundle / name).touch()
+                previous = prepare.identities(bundle)
+                (bundle / "receipt.json").write_text(json.dumps({"identity": previous}))
+                (bundle / "CMakeLists.txt").write_text("# new compile options")
+                with self.assertRaisesRegex(ValueError, "runtime changed"):
+                    prepare.verified(bundle)
+
 
 if __name__ == "__main__":
     unittest.main()
