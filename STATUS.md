@@ -6,17 +6,23 @@ The system reader follows FATX cluster chains on the retail system partition of 
 
 ## Original dashboard on Windows x64
 
-The experimental x86 AOT host opens the original menu from extracted system media. The 4034 and 4817 builds reached the original 640×480 menu and responded to scripted USB controller input. Selecting Settings opened the original submenu on both builds. This is software NV2A rendering, below real time. The tested path uses the Direct3D synchronization layout from XDK 3944. Unknown layouts fail during preparation. This does not establish complete translation, retail hardware boot, game support or distribution readiness.
+The 4034, 4817 and 4920 dashboards reached their original menus with scripted USB input. The 5659 test still presented black frames. On 4817 the experimental D3D11 path reduced the median frame interval from 834 to 537 ms in a short headless capture with audio processing enabled. Both paths are below real time.
 
-Use Python 3.12+ with `capstone==5.0.6`, Visual Studio 2022 x64 C++ tools, CMake 3.21+ and a clean [xboxrecomp checkout](https://github.com/sp00nznet/xboxrecomp/tree/e71693bb389e604cefd2f39dc35cc18b1a8ff5c2) at `e71693bb389e604cefd2f39dc35cc18b1a8ff5c2`. The SDK is an evaluation dependency. Its [NOTICE](https://github.com/sp00nznet/xboxrecomp/blob/e71693bb389e604cefd2f39dc35cc18b1a8ff5c2/NOTICE) includes LGPL components. No SDK, proprietary code or prepared executable is bundled.
+A local XDVDFS disc handed off to a second XBE via quick reboot. Scripted USB input reached chapter selection and the opening 3D scene. A subsequent indirect branch into non-executable memory stopped the test. Dashboard-to-game launch, gameplay and return remain unverified. Audio underruns and intermittent failures in controller initialization remain.
 
-From the repository root after building the CLI, replace the example media and SDK paths below. Use only trusted local files. Preparation runs bounded native probes with your user permissions and copies the XBE’s containing folder into an isolated working directory. Each observed indirect target is translated offline before a fresh process starts. Use a new output directory when rebuilding.
+Use Python 3.12+ with `capstone==5.0.6`, Visual Studio 2022 x64 C++ tools, LLVM 23.1.7, Ninja, CMake 3.25+ and a clean [xboxrecomp checkout](https://github.com/sp00nznet/xboxrecomp/tree/e71693bb389e604cefd2f39dc35cc18b1a8ff5c2) at `e71693bb389e604cefd2f39dc35cc18b1a8ff5c2`. The SDK is an evaluation dependency. Its [NOTICE](https://github.com/sp00nznet/xboxrecomp/blob/e71693bb389e604cefd2f39dc35cc18b1a8ff5c2/NOTICE) includes LGPL components. No SDK, proprietary code or prepared executable is bundled.
+
+For the Windows x64 preset put LLVM under `.local/toolchains/llvm-23.1.7/bin` and Ninja in `.local/toolchains/ninja-1.13.2` or on PATH. The CLI uses clang++ and the generated C host uses the clang-cl driver. Use a Developer PowerShell with the Windows SDK installed.
 
 ```powershell
-python -B src/aot/prepare.py prepare "bios/system/C/xboxdash.xbe" .local/aot --sdk .local/xboxrecomp --cli .local/build/Release/xbox-native.exe
-python -B src/aot/prepare.py run .local/aot/session
+cmake --preset win-amd64
+cmake --build --preset win-amd64
+ctest --preset win-amd64
+$cli = ".local/build/win-amd64/Release/xbox-native.exe"
+python -B src/aot/prepare.py prepare bios/system/C/xboxdash.xbe .local/system --sdk .local/xboxrecomp --cli $cli
+python -B src/aot/prepare.py run .local/system/session
 ```
 
-Subsequent boots verify the executable, original media copy and host contract without rebuilding. Writable state is separate. A completed probe alone does not verify visible output. Validate the actual window and navigation. The installed CLI remains independent of this developer workflow.
+Use only trusted local media. Preparation executes bounded native probes with your permissions. It copies the XBE directory or extracts the disc into a new output directory. For an uncompressed image, supply the ISO instead of the XBE. All root XBEs are prepared by default. Repeat `--module name.xbe` to limit the secondary modules. Each is translated offline. A completed probe does not certify playability.
 
-**Next milestone** — Verify additional XDK layouts and accurate NV2A presentation at interactive speed before selecting a production backend.
+`run` verifies the host, runtime and media, leaving writable state separate. Use `--disc path/to/disc/session` to mount a prepared disc on a system session or `--d3d11` to opt into experimental hardware rasterization. Unsupported draw states use software. The installed content CLI remains independent of this developer workflow.

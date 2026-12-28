@@ -8,6 +8,9 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src/aot"))
+import audio_mmio
+import handoff
+import disc
 import discover
 import prepare
 
@@ -53,6 +56,107 @@ class Preparation(unittest.TestCase):
         self.assertIn('recomp_unimpl("unresolved AOT target", 0x1234u)', actual)
         with self.assertRaises(ValueError):
             discover.strict_stubs(code.replace("void sub_f", "int sub_f"))
+
+    def test_semaphore_requires_matching_issuer(self):
+        issue = bytes.fromhex("8b 7e 18 70 1d 04 00 89 78 04")
+        wait = bytes.fromhex("56 8b 35 28 20 00 00 57 8b f8 8b 46 1c 8b 08 8b 46 18 "
+                             "8b d0 2b d1 8b c8 2b cf 3b ca 0f 83 00 00 00 00 3b f8 75 07 6a 00 e8")
+        self.assertEqual(resolve(issue + wait), (0x2028, 24, 28, 0, 0))
+        for code in [wait, issue.replace(b"\x18", b"\x14") + wait]:
+            with self.assertRaises(ValueError):
+                resolve(code)
+
+    def test_frame_counter_tracks_device_and_fields(self):
+        def accessor(offset):
+            return (b"\xa1" + struct.pack("<I", 0x2040) + b"\x8b\x90" + struct.pack("<I", offset)
+                    + bytes.fromhex("8b 4c 24 04 89 51 04 f7 80") + struct.pack("<I", offset - 12)
+                    + bytes.fromhex("00 00 20 01 74 15 56 8b b0") + struct.pack("<I", offset + 16))
+        code = accessor(96) + accessor(128)
+        sections = [dict(name="D3D", executable=True, raw_addr="0", raw_size=len(code))]
+        self.assertEqual(discover.frame_counter(accessor(96), sections, 0x2040), 96)
+        self.assertEqual(discover.frame_counter(code, sections, 0x2030), 0)
+        with self.assertRaises(ValueError):
+            discover.frame_counter(code, sections, 0x2040)
+
+    def test_disc_names(self):
+        self.assertEqual(disc.component("sound bank"), "sound bank")
+        for name in ("", ".", "..", "x.. ", "/root", "C:system", "x\\y", "nul.bin", "file.", "a\0"):
+            with self.assertRaises(ValueError):
+                disc.component(name)
+
+    def test_handoff_is_closed_over_prepared_images(self):
+        images = {"next.xbe": ()}
+
+        def page(name):
+            return (bytes(8) + name + b"\0").ljust(4096, b"\0")
+
+        self.assertEqual(handoff.requested(page(rb"\Device\CdRom0;NEXT.xbe"), images), "next.xbe")
+        for bad in (bytes(9), bytes(4096), page(rb"\Device\CdRom0;unprepared.xbe"),
+                    page(rb"\Device\CdRom0;..\next.xbe"), page(rb"C:\next.xbe")):
+            with self.assertRaises(ValueError):
+                handoff.requested(bad, images)
+
+    def test_supervisor_only_follows_guest_requests(self):
+        with tempfile.TemporaryDirectory() as folder:
+            bundle = Path(folder)
+            (bundle / "state").mkdir()
+            images = {"system.xbe": ("a", "x"), "default.xbe": ("b", "y")}
+            events = []
+            paths = [rb"\Device\CdRom0;default.xbe", rb"\Device\Harddisk0\Partition2;system.xbe"]
+
+            def child(command, cwd, env):
+                self.assertEqual(cwd, bundle)
+                if events:
+                    self.assertEqual(Path(env["XBOX_NATIVE_IN"]).read_bytes(), events[-1][1])
+                if len(events) < len(paths):
+                    page = (bytes(8) + paths[len(events)]).ljust(4096, b"\0")
+                    Path(env["XBOX_NATIVE_OUT"]).write_bytes(page)
+                else:
+                    page = None
+                events.append((command[0], page))
+                return 0
+
+            with patch.object(handoff.sp, "call", child):
+                self.assertEqual(handoff.launch(bundle, images, "system.xbe", {}, "system.xbe"), 0)
+            self.assertEqual([x for x, _ in events], ["a", "b", "a"])
+            self.assertEqual(list((bundle / "state").iterdir()), [])
+
+    def test_ac97_control_stores(self):
+        for channel in range(8):
+            address = 0xFEC0010B + channel * 16
+            code = f"MEM8(ecx + {address - 2**32}) = 2;"
+            actual = audio_mmio.lower_audio(code)
+            self.assertIn("native_ac97_write(ecx + ", actual)
+            self.assertEqual(audio_mmio.lower_audio(actual), actual)
+        for code in ("MEM8(ecx + -4) = 2;", "MEM8(0xFEC0010A) = 2;",
+                     "MEM8(0xFEC0018B) = 2;", "eax = MEM8(0xFEC0010B);"):
+            self.assertEqual(audio_mmio.lower_audio(code), code)
+
+    def test_table_leaf_requires_two_known_neighbors(self):
+        from types import SimpleNamespace
+        import callbacks
+
+        def decode(code, address, count):
+            if code.startswith(b"\x0c\xff\xc3"):
+                return [SimpleNamespace(mnemonic=op) for op in ("or", "ret")]
+            return []
+
+        for base in (0x1000, 0x2040):
+            data = bytes.fromhex("90 0c ff c3 90") + struct.pack("<III", base, base + 1, base + 4)
+            sections = [dict(name=".text", raw_addr="0", raw_size=5, virtual_addr=hex(base),
+                             executable=True), dict(name=".rdata", raw_addr="5", raw_size=12)]
+            known = {base, base + 4}
+            self.assertEqual(callbacks.recover(data, sections, known, decode), {base + 1})
+            self.assertFalse(callbacks.recover(data, sections, {base}, decode))
+            self.assertFalse(callbacks.recover(bytes(5) + data[5:], sections, known, decode))
+
+    def test_root_modules(self):
+        files = ["default.xbe", "Next.XBE", "other.xbe", "textures/a.xbe", "track.wav"]
+        self.assertEqual(disc.modules("DEFAULT.XBE", files, []), ["Next.XBE", "other.xbe"])
+        self.assertEqual(disc.modules("default.xbe", files, ["next.xbe"]), ["Next.XBE"])
+        self.assertEqual(disc.modules("system.xbe", files, []), [])
+        with self.assertRaises(ValueError):
+            disc.modules("default.xbe", files, ["../next.xbe"])
 
     def test_environment(self):
         with patch.dict("os.environ", {"RECOMP_PAD_SCRIPT": "1:a", "RECOMP_FB_DUMP": "out"}):

@@ -2,6 +2,9 @@
 import json
 import re
 
+from bridge import bridge_source, mount_source
+from callbacks import recover
+
 # Match the subtraction and wraparound comparisons in the D3D fence wait
 # and outstanding-swap loop. The device slot and all fields are operands.
 WAIT = re.compile(
@@ -12,6 +15,14 @@ SWAP = re.compile(
     rb"\x2b\xc8\x83\xf9\x02\x72", re.S)
 
 
+# Later D3D libraries use a memory semaphore directly. The comparison
+# subtracts the completed value from the submit serial, modulo 2**32.
+SEMAPHORE_WAIT = re.compile(
+    rb"\x56\x8b\x35(.{4})(?:\x57\x8b\xf8)?\x8b\x46(.)\x8b\x08"
+    rb"\x8b\x46(.)\x8b\xd0\x2b\xd1(?:\x57\x8b\x7c\x24\x0c)?"
+    rb"\x8b\xc8\x2b\xcf\x3b\xca\x0f\x83....\x3b\xf8\x75\x07\x6a\x00\xe8", re.S)
+
+
 def bindings(binary, sections):
     matches = set()
     for section in sections:
@@ -19,6 +30,13 @@ def bindings(binary, sections):
             continue
         start = int(section["raw_addr"], 0)
         code = binary[start:start + section["raw_size"]]
+        for wait in SEMAPHORE_WAIT.finditer(code):
+            slot, pointer, serial = wait.groups()
+            # Confirm the same field feeds BACK_END_WRITE_SEMAPHORE_RELEASE.
+            issue = code[max(0, wait.start() - 1024):wait.start()]
+            if re.search(rb"\x8b\x7e" + re.escape(serial) +
+                         rb".{0,72}\x70\x1d\x04\x00\x89\x78[\x04\x0c]", issue, re.S):
+                matches.add((int.from_bytes(slot, "little"), serial[0], pointer[0], 0, 0))
         swaps = list(SWAP.finditer(code))
         for wait in WAIT.finditer(code):
             slot, ptr, val = wait.groups()
@@ -35,10 +53,32 @@ def bindings(binary, sections):
     if not any(s["writable"] and 0 <= device - int(s["virtual_addr"], 0)
                <= s["virtual_size"] - 4 for s in sections):
         raise ValueError("invalid device pointer slot")
-    if (device % 4 or len(set(fields)) != 4 or fields[0] >= 128
-            or any(x % 4 or x >= 65536 for x in fields)):
+    active = fields if any(fields[2:]) else fields[:2]
+    if (device % 4 or len(set(active)) != len(active) or fields[0] >= 128
+            or any(not x or x % 4 or x >= 65536 for x in active)):
         raise ValueError("invalid device fields")
     return (device, *fields)
+
+
+def frame_counter(binary, sections, device):
+    # GetDisplayFieldStatus copies the completed swap count to output[1],
+    # then tests the interlace flags and current field from the same device.
+    pattern = re.compile(rb"\xa1" + re.escape(device.to_bytes(4, "little")) +
+                         rb"\x8b\x90(....)\x8b\x4c\x24\x04\x89\x51\x04"
+                         rb"\xf7\x80(....)\x00\x00\x20\x01\x74\x15\x56\x8b\xb0(....)", re.S)
+    offsets = set()
+    for section in sections:
+        if section["name"] != "D3D" or not section["executable"]:
+            continue
+        start = int(section["raw_addr"], 0)
+        for match in pattern.finditer(binary[start:start + section["raw_size"]]):
+            count, flags, field = (int.from_bytes(v, "little") for v in match.groups())
+            if count % 4 or not 12 < count < 65520 or (flags, field) != (count - 12, count + 16):
+                raise ValueError("invalid display field layout")
+            offsets.add(count)
+    if len(offsets) > 1:
+        raise ValueError("ambiguous display field layout")
+    return next(iter(offsets), 0)
 
 
 def kernel_source(source):
@@ -71,6 +111,25 @@ def present_source(source, window):
          "                    : (s_gpu.aa_sy > 1.5f ? 2 : 1));\n"
          "                xbox_FramebufferWindowPresent"),
     ]
+    # Resolve outstanding hardware writes before software sampling, clears,
+    # signals and scanout. Never substitute a simpler shader for a new state.
+    edits += [
+        ("static void clear_surface(uint32_t param)\n{",
+         '#include "raster.h"\nstatic void clear_surface(uint32_t param)\n{\n    xbox_raster_sync();'),
+        ("static void xf_queue_flush(void)\n{",
+         '#include "color.inc"\nstatic void xf_queue_flush(void)\n{'),
+        ("    if (!s_xfq_n)\n        return;",
+         "    if (!s_xfq_n)\n        return;\n"
+         "    if (submit_color_triangles()) {\n"
+         "        s_xfq_n = s_xfq_px = 0;\n        return;\n    }\n    xbox_raster_sync();"),
+        ("        xf_rows_parallel(T, 1, 0, &cnt);",
+         "        xbox_raster_sync();\n        xf_rows_parallel(T, 1, 0, &cnt);"),
+        ("    if (!surface_begin_batch(mem))", "    xbox_raster_sync();\n    if (!surface_begin_batch(mem))"),
+        ("    /* BACK_END_WRITE_SEMAPHORE_RELEASE. The title's pointer",
+         "    if (method == 0x1D70 || method == 0x0130 || method == 0x0110 || method == 0x0100)\n"
+         "        xbox_raster_sync();\n    /* BACK_END_WRITE_SEMAPHORE_RELEASE. The title's pointer"),
+        ("        if (s_backend_present_sync)", "        xbox_raster_sync();\n        if (s_backend_present_sync)"),
+    ]
     for old, new in edits:
         if source.count(old) != 1:
             raise ValueError("unexpected SDK presentation code")
@@ -98,18 +157,46 @@ def generate(work, sdk, entries):
     metadata = json.loads((work / "metadata.json").read_text(encoding="utf8"))
     sections = metadata["sections"]
     values = (int(metadata["entry_point"], 0), *bindings(binary, sections))
-    names = "AOT_ENTRY DEVICE SUBMITTED FENCE_PTR SWAP_POSTED SWAP_DONE".split()
+    values += (frame_counter(binary, sections, values[1]),)
+    names = "AOT_ENTRY DEVICE SUBMITTED FENCE_PTR SWAP_POSTED SWAP_DONE FRAME_COUNTER".split()
     write_if_changed(work / "layout.h", "".join(
         f"#define {k} {v}u\n" for k, v in zip(names, values)))
     source = (sdk / "src/kernel/kernel_path.c").read_text(encoding="utf8")
-    write_if_changed(work / "kernel_path.c", kernel_source(source))
+
+    # Concurrent streams can each own a worker. Keep the defensive limit
+    # and allocate on demand from the same bounded guest heap.
+    memory = (sdk / "src/kernel/xbox_memory_layout.c").read_text(encoding="utf8")
+    limit = "#define XBOX_MAX_THREAD_STACKS  32"
+    if memory.count(limit) != 1:
+        raise ValueError("unknown SDK stack allocator")
+    write_if_changed(work / "xbox_memory_layout.c", memory.replace(
+        limit, "#define XBOX_MAX_THREAD_STACKS  64"))
+    hal = (sdk / "src/kernel/kernel_hal.c").read_text(encoding="utf8")
+    path, hal = mount_source(kernel_source(source), hal)
+    write_if_changed(work / "kernel_path.c", path)
+    gate = "int xbox_IrqlBlocksInterrupts(void)\n{"
+    if hal.count(gate) != 1:
+        raise ValueError("unexpected SDK interrupt gate")
+    write_if_changed(work / "kernel_hal.c", hal.replace(gate, gate + """
+    extern volatile LONG xbox_native_masked_threads;
+    if (InterlockedCompareExchange(&xbox_native_masked_threads, 0, 0)) return 1;"""))
+    bridge = (sdk / "src/kernel/kernel_bridge.c").read_text(encoding="utf8")
+    write_if_changed(work / "kernel_bridge.c", bridge_source(bridge))
     gpu = (sdk / "src/kernel/nv2a_pb_exec.c").read_text(encoding="utf8")
     window = (sdk / "src/video/fb_present.c").read_text(encoding="utf8")
     write_if_changed(work / "nv2a_pb_exec.c", present_source(gpu, window))
     missing = work / "gen/recomp_stubs_unresolved.c"
     stubs = strict_stubs(missing.read_text(encoding="utf8")) if missing.exists() else ""
+    observed = translate(work, image, binary, sections, entries)
+    # A recovered tail jump can have a direct call stub as well as a
+    # dispatch entry. Remove the stub only after successful translation.
+    definitions = set(re.findall(r"^void (sub_[0-9A-F]+)\(void\)\s*\{", observed, re.M))
+    stubs = re.sub(r"^void (sub_[0-9A-F]+)\(void\) \{ recomp_unimpl\(.*$",
+                   lambda m: "" if m[1] in definitions else m[0], stubs, flags=re.M)
+    from audio_mmio import lower_audio
+    observed = lower_audio(observed)
     write_if_changed(work / "missing.c", stubs)
-    write_if_changed(work / "observed.c", translate(work, image, binary, sections, entries))
+    write_if_changed(work / "observed.c", observed)
 
 
 def translate(work, image, binary, sections, entries):
@@ -167,7 +254,8 @@ def translate(work, image, binary, sections, entries):
                          size=end-entry, section=section["name"])
         return calls
 
-    pending, extra = set(entries), set()
+    pending = set(entries) | recover(binary, sections, known, cs.disasm)
+    extra = set()
     while pending:
         start = pending.pop()
         extra.add(start)
