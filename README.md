@@ -6,7 +6,7 @@
 
 An offline native recompilation project for the **original Xbox**. The goal is to start games from the original dashboard, preserve saves and return to the same session.
 
-**Early development.** The command-line tool creates a library and identifies Xbox executables. Booting the console, preparing executables and playing games are still ahead.
+**Early development.** The CLI identifies Xbox executables. An experimental [Windows x64 AOT workflow](STATUS.md) can boot the original dashboard from extracted media. Game launch and return are still in development.
 
 ## Set up a library
 

@@ -29,6 +29,11 @@ install(FILES LICENSE DESTINATION share/xbox-native)
 
 include(CTest)
 if(BUILD_TESTING)
+    find_package(Python3 3.12 QUIET COMPONENTS Interpreter)
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME aot.contracts
+            COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/aot.py")
+    endif()
     add_test(NAME content.library
         COMMAND "${CMAKE_COMMAND}" "-DPROGRAM=$<TARGET_FILE:xbox-native>"
                 -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/library.cmake")

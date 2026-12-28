@@ -6,7 +6,7 @@
 
 Projeto de recompilação nativa offline para o **Xbox original**. O objetivo é iniciar os jogos pela dashboard original, preservar os saves e voltar à mesma sessão.
 
-**Em desenvolvimento inicial.** A ferramenta de linha de comando cria a biblioteca e identifica executáveis do Xbox. A inicialização do console, a preparação dos executáveis e a execução de jogos ainda estão por implementar.
+**Em desenvolvimento inicial.** A ferramenta de linha de comando identifica executáveis do Xbox. O [fluxo AOT experimental para Windows x64](STATUS.md) inicia a dashboard original a partir da mídia extraída. A abertura de jogos e o retorno ao menu seguem em desenvolvimento.
 
 ## Criar a biblioteca
 
