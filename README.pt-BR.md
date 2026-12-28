@@ -32,4 +32,6 @@ Use `xbox-native inspect <caminho>` com um XBE, uma pasta com `default.xbe` ou u
 
 Use `xbox-native identify <caminho>` para calcular o SHA-256 do executável. O mesmo XBE tem a mesma identidade na pasta ou no disco. Os demais arquivos do jogo e do sistema são entradas separadas.
 
+Use `xbox-native dashboard <disco.qcow2>` para identificar `C:\xboxdash.xbe` em um HD independente QCOW2 v3 sem montá-lo. O nome do arquivo por si só não confirma a presença da dashboard original da Microsoft.
+
 [Estado do projeto](STATUS.md) · [BSD 3-Clause](LICENSE)

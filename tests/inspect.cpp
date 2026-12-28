@@ -85,7 +85,89 @@ void reject(const fs::path& path, const Buffer& data, const char* reason) {
     throw std::runtime_error(reason);
 }
 
+void put_be(Buffer& data, std::size_t offset, std::uint64_t value, int size = 8) {
+    for (int i = 0; i < size; ++i) {
+        data.at(offset + size - 1 - i) = static_cast<unsigned char>(value);
+        value >>= 8;
+    }
+}
+
+void dashboard_cases(const fs::path& dir) {
+    // Map only the beginning of C: into a small sparse QCOW2 fixture.
+    // FATX clusters 4 then 2 force a non-contiguous, backwards file read.
+    constexpr std::size_t unit = 65536;
+    constexpr std::size_t base = 3 * unit;
+    constexpr unsigned l2_index = (0x8ca80000u / unit) % (unit / 8);
+    constexpr auto fat = base + 4096;
+    constexpr auto data = fat + 0x7e000;
+    Buffer disk(base + 9 * unit);
+    put_be(disk, 0, 0x514649fb00000003ULL);
+    put_be(disk, 20, 16, 4);
+    put_be(disk, 24, 8ULL << 30);
+    put_be(disk, 36, 16, 4);
+    put_be(disk, 40, unit);
+    put_be(disk, 100, 104, 4);
+    put_be(disk, unit + 4 * 8, 2 * unit);
+    for (unsigned i = 0; i < 9; ++i)
+        put_be(disk, 2 * unit + (l2_index + i) * 8, base + i * unit);
+    text(disk, base, "FATX");
+    put(disk, base + 8, 8);
+    put(disk, base + 12, 1);
+    // 128000 clusters require FATX32, rounded up to a 4 KiB boundary.
+    put(disk, fat + 4, 0xffffffff);
+    put(disk, fat + 16, 2);
+    put(disk, fat + 8, 0xffffffff);
+    const auto xbe = executable();
+    disk[data] = 12;
+    text(disk, data + 2, "XboxDash.XBE");
+    put(disk, data + 44, 4);
+    put(disk, data + 48, static_cast<std::uint32_t>(xbe.size()));
+    std::copy_n(xbe.begin(), 4096, disk.begin() + data + 3 * 4096);
+    std::copy(xbe.begin() + 4096, xbe.end(), disk.begin() + data + 4096);
+    const auto path = dir / "disk.qcow2";
+    write(path, disk);
+    const auto result = xbox::content::inspect_dashboard(path);
+    check(result.executable.title_id == 0x01234567 && result.sha256 ==
+          "2a9647ca7f5a1c5ee2a3f2f0106b8ea9462e0c1e08f8296ae4a98265e879ed54",
+          "Incorrect dashboard extent");
+    const auto invalid = [&](std::size_t pos, unsigned char changed) {
+        auto bad = disk;
+        bad.at(pos) = changed;
+        write(path, bad);
+        try {
+            (void)xbox::content::inspect_dashboard(path);
+        } catch (const std::runtime_error&) {
+            return;
+        }
+        throw std::runtime_error("Invalid dashboard image accepted");
+    };
+    invalid(19, 1); // backing file
+    invalid(79, 1); // incompatible feature
+    invalid(2 * unit + l2_index * 8, 0x40); // compressed mapping
+    invalid(base, 0);
+    invalid(data + 2, 'z');
+    invalid(fat + 16, 4); // repeated cluster
+    invalid(fat + 16, 1); // directory reused as data
+    invalid(data + 48 + 3, 0xff);
+    invalid(data + 3 * 4096, 0); // damaged XBE
+
+    // Retail 16 KiB clusters use two-byte FAT entries. The executable fits
+    // in one cluster, without continuation or unrelated padding in the hash.
+    std::fill(disk.begin() + fat, disk.end(), 0);
+    put(disk, base + 8, 32);
+    put(disk, fat + 2, 0xffffffff);
+    const auto root16 = fat + unit;
+    disk[root16] = 12;
+    text(disk, root16 + 2, "xboxdash.xbe");
+    put(disk, root16 + 44, 2);
+    put(disk, root16 + 48, static_cast<std::uint32_t>(xbe.size()));
+    std::copy(xbe.begin(), xbe.end(), disk.begin() + root16 + 16384);
+    write(path, disk);
+    check(xbox::content::inspect_dashboard(path).sha256 == result.sha256, "FATX16 identity");
+}
+
 void exercise(const fs::path& dir) {
+    dashboard_cases(dir);
     const auto standalone = dir / "DEFAULT.xbe", disc = dir / "test.dat";
     const auto xbe = executable(), iso = image(xbe);
     write(standalone, xbe);

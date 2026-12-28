@@ -27,4 +27,8 @@ struct Identity {
     std::string sha256;
 };
 Identity identify(const std::filesystem::path& path);
+
+// Inspect C:\xboxdash.xbe in a standalone QCOW2 disk. Offset is relative to
+// the file, which may be fragmented. Its name does not authenticate a dashboard.
+Identity inspect_dashboard(const std::filesystem::path& path);
 } // namespace xbox::content

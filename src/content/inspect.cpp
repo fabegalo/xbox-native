@@ -1,9 +1,11 @@
+#include "dashboard.hpp"
 #include "digest.hpp"
 #include "inspect.hpp"
 
 #include <algorithm>
 #include <fstream>
 #include <span>
+#include <sstream>
 #include <stdexcept>
 #include <string_view>
 #include <vector>
@@ -33,7 +35,7 @@ std::uint32_t u32(Bytes data, std::size_t i) {
 // Nested offsets stay relative to their own container. No section can read
 // past the declared default.xbe extent, even when the ISO has more data.
 struct Extent {
-    std::ifstream& stream;
+    std::istream& stream;
     Offset start, length;
 
     Extent slice(Offset offset, Offset size) const {
@@ -164,6 +166,7 @@ Executable read_xbe(Extent file) {
         title.push_back(static_cast<char16_t>(u16(c, i)));
     return {title, u32(c, 8), u32(c, 0xac), u32(c, 0xa0), count, file.start, file.length, file.start != 0};
 }
+
 Executable read_source(const fs::path& path, std::ifstream& stream) {
     const bool folder = fs::is_directory(path);
     const auto input = folder ? resolve(path) : path;
@@ -192,5 +195,13 @@ Identity identify(const fs::path& path) {
     std::ifstream stream;
     const auto xbe = read_source(path, stream);
     return {xbe, sha256_extent(stream, xbe.offset, xbe.size)};
+}
+
+Identity inspect_dashboard(const fs::path& path) {
+    auto bytes = read_dashboard(path);
+    const auto size = bytes.size();
+    std::istringstream stream(std::move(bytes), std::ios::binary);
+    const auto xbe = read_xbe({stream, 0, size});
+    return {xbe, sha256_extent(stream, 0, size)};
 }
 } // namespace xbox::content

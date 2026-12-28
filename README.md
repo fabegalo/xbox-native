@@ -32,4 +32,6 @@ Run `xbox-native inspect <path>` on an XBE, an extracted folder containing `defa
 
 Use `xbox-native identify <path>` to get the SHA-256 of the executable alone. The same XBE has the same identity in a folder or on a disc. Assets and system files are separate inputs.
 
+Use `xbox-native dashboard <disk.qcow2>` to inspect `C:\xboxdash.xbe` on a standalone QCOW2 v3 Xbox disk without mounting it. The filename alone does not establish that the original Microsoft dashboard is present.
+
 [Development status](STATUS.md) · [BSD 3-Clause](LICENSE)

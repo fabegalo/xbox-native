@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
 project(xbox-native LANGUAGES CXX)
 
-add_library(xbox-content STATIC src/content/inspect.cpp src/content/digest.cpp)
+add_library(xbox-content STATIC src/content/inspect.cpp src/content/digest.cpp src/content/dashboard.cpp)
 if(WIN32)
     target_link_libraries(xbox-content PRIVATE bcrypt)
 elseif(NOT APPLE)
