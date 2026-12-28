@@ -1,6 +1,11 @@
 cmake_minimum_required(VERSION 3.20)
 project(xbox-native LANGUAGES CXX)
 
+if(XBOX_PIN_LLVM AND (NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang" OR
+   NOT CMAKE_CXX_COMPILER_VERSION VERSION_EQUAL "23.1.7" OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8))
+    message(FATAL_ERROR "win-amd64 requires LLVM Clang 23.1.7 for Windows x64")
+endif()
+
 add_library(xbox-content STATIC src/content/inspect.cpp src/content/digest.cpp src/content/dashboard.cpp)
 if(WIN32)
     target_link_libraries(xbox-content PRIVATE bcrypt)
