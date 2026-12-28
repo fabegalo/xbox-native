@@ -1,37 +1,45 @@
+#include "inspect.hpp"
+
 #include <filesystem>
+#include <iomanip>
 #include <iostream>
-#include <system_error>
+#include <exception>
 
 namespace fs = std::filesystem;
-
-namespace {
-int init_library(const fs::path& root) {
-    if (root.empty()) {
-        std::cerr << "A library path is required.\n";
-        return 2;
-    }
-    for (const auto* folder : {"games", "bios"}) {
-        std::error_code error;
-        fs::create_directories(root / folder, error);
-        if (error) {
-            std::cerr << "Cannot create " << folder << " in the library: "
-                      << error.message() << '\n';
-            return 1;
-        }
-    }
-    std::cout << "Library ready: games/ and bios/\n";
-    return 0;
-}
-} // namespace
 
 #ifdef _WIN32
 int wmain(int argc, wchar_t** argv) {
 #else
 int main(int argc, char** argv) {
 #endif
-    if (argc != 3 || fs::path(argv[1]) != "init") {
-        std::cerr << "Usage: xbox-native init <library-directory>\n";
-        return 2;
+    if (argc == 3) {
+        try {
+            const fs::path command(argv[1]);
+            if (command == "init" && *argv[2]) {
+                xbox::content::init_library(argv[2]);
+                std::cout << "Library ready: games/ and bios/\n";
+                return 0;
+            }
+            if (command == "inspect") {
+                const auto xbe = xbox::content::inspect(argv[2]);
+                const auto title = fs::path(xbe.title).u8string();
+                std::cout << "Source: " << (xbe.from_disc ? "XDVDFS/default.xbe" : "XBE")
+                          << "\nTitle: ";
+                for (const auto c : title)
+                    std::cout.put(c < 32 || c == 127 ? ' ' : static_cast<char>(c));
+                std::cout << "\nTitle ID: " << std::hex << std::uppercase << std::setfill('0')
+                          << std::setw(8) << xbe.title_id << "\nVersion: " << std::setw(8)
+                          << xbe.version << "\nRegion mask: " << std::setw(8) << xbe.region
+                          << std::dec << "\nSections: " << xbe.section_count
+                          << "\nXBE offset: " << xbe.offset << "\nXBE bytes: " << xbe.size << '\n';
+                return 0;
+            }
+        } catch (const std::exception& error) {
+            std::cerr << error.what() << '\n';
+            return 1;
+        }
     }
-    return init_library(argv[2]);
+    std::cerr << "Usage: xbox-native init <library-directory>\n"
+                 "       xbox-native inspect <game-folder|executable|disc-image>\n";
+    return 2;
 }

@@ -1,7 +1,7 @@
 # xbox-native
 
-The local library initializer creates `games/` and `bios/` under a user-selected directory. It does not inspect or execute their contents.
+The local library supports read-only identification of standalone XBEs, extracted games and uncompressed XDVDFS images. Inspection checks the certificate and section extents and reads metadata directly from the source. It does not authenticate executables or prepare them for execution.
 
-**Next milestone** — Identify an extracted Xbox executable (XBE) by its structure and content, with a valid sample and a truncated input as controls. Keep discovery read-only. Evaluate generic offline preparation across independent inputs before adopting a backend.
+**Next milestone** — Evaluate generic offline preparation across independent XBE inputs before adopting a backend. Establish a content identity for reusable preparations that distinguishes revisions with the same title ID.
 
 The original dashboard, gameplay and performance remain unverified on all platforms.

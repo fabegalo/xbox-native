@@ -6,7 +6,7 @@
 
 Projeto de recompilação nativa offline para o **Xbox original**. O objetivo é iniciar os jogos pela dashboard original, preservar os saves e voltar à mesma sessão.
 
-**Em desenvolvimento inicial.** A primeira ferramenta cria a biblioteca local. A inicialização do console, a preparação dos executáveis e a execução de jogos ainda estão por implementar.
+**Em desenvolvimento inicial.** A ferramenta de linha de comando cria a biblioteca e identifica executáveis do Xbox. A inicialização do console, a preparação dos executáveis e a execução de jogos ainda estão por implementar.
 
 ## Criar a biblioteca
 
@@ -27,5 +27,7 @@ Com o Visual Studio, omita `-G Ninja`, compile com `--config Release`, teste com
 | `bios/` | Cópias das BIOS do Xbox original, separadas por revisão |
 
 Para usar outra pasta gravável, substitua o `.` depois de `init` pelo caminho desejado. Repetir o comando preserva os arquivos existentes. O Git ignora as duas pastas de entrada na raiz do repositório. Mantenha os originais e os dados pessoais em privado.
+
+Use `xbox-native inspect <caminho>` com um XBE, uma pasta com `default.xbe` ou uma imagem XDVDFS sem compressão. A ferramenta lê título, ID, versão, máscara de região e número de seções sem extrair o disco. A identificação não comprova que o jogo roda.
 
 [Estado do projeto](STATUS.md) · [BSD 3-Clause](LICENSE)
