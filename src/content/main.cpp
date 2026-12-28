@@ -7,8 +7,52 @@
 
 namespace fs = std::filesystem;
 
+#ifdef XBOX_PORTABLE_AOT
+#include <windows.h>
+#include <process.h>
+#include <string>
+#include <vector>
+
+// _wspawnv joins arguments with spaces. Apply the Windows quoting rules
+// even when a data directory contains spaces or ends in a backslash.
+static std::wstring quote(std::wstring value) {
+    if (value.find(L'"') != std::wstring::npos) throw std::invalid_argument("invalid path");
+    const auto last = value.find_last_not_of(L'\\');
+    const auto trailing = last == value.npos ? value.size() : value.size() - last - 1;
+    return L'"' + value + std::wstring(trailing, L'\\') + L'"';
+}
+
+static int staged_command(int argc, wchar_t** argv) {
+    wchar_t name[32768];
+    const auto size = GetModuleFileNameW(nullptr, name, 32768);
+    if (!size || size == 32768) return 1;
+    auto dir = fs::path(name).parent_path();
+    auto python = dir / "python/python.exe";
+    std::vector<std::wstring> args{quote(python.wstring()), L"-I", L"-B",
+                                   quote((dir / "aot/portable.py").wstring())};
+    for (int i = 1; i < argc; ++i) args.push_back(quote(argv[i]));
+    std::vector<const wchar_t*> pointers;
+    for (const auto& arg : args) pointers.push_back(arg.c_str());
+    pointers.push_back(nullptr);
+    auto status = _wspawnv(_P_WAIT, python.c_str(), pointers.data());
+    if (status == -1) std::cerr << "Incomplete installation: bundled Python could not start.\n";
+    return status == -1 ? 1 : static_cast<int>(status);
+}
+#endif
+
 #ifdef _WIN32
 int wmain(int argc, wchar_t** argv) {
+#ifdef XBOX_PORTABLE_AOT
+    if (argc > 1 && (fs::path(argv[1]) == "prepare" || fs::path(argv[1]) == "run"
+                     || fs::path(argv[1]) == "check")) {
+        try {
+            return staged_command(argc, argv);
+        } catch (const std::exception& e) {
+            std::cerr << e.what() << '\n';
+            return 1;
+        }
+    }
+#endif
 #else
 int main(int argc, char** argv) {
 #endif
@@ -52,5 +96,10 @@ int main(int argc, char** argv) {
     std::cerr << "Usage: xbox-native init <library-directory>\n"
                  "       xbox-native dashboard <disk.qcow2>\n"
                  "       xbox-native inspect|identify <game-folder|executable|disc-image>\n";
+#ifdef XBOX_PORTABLE_AOT
+    std::cerr << "       xbox-native check\n"
+                 "       xbox-native prepare <xbe-or-iso> <output>\n"
+                 "       xbox-native run <session>\n";
+#endif
     return 2;
 }

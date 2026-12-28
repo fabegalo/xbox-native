@@ -139,7 +139,13 @@ def toolchain(sdk):
     def git(*args):
         return sp.check_output(["git", "-C", sdk, *args], text=True).strip()
 
-    if git("rev-parse", "HEAD") != SDK_REV or git("status", "--porcelain"):
+    installed = ROOT.parent / "tools" / ("xboxrecomp-" + SDK_REV)
+    if sdk == installed:
+        # Hash of the 456 installed source files selected from the locked SDK archive.
+        actual = hashlib.sha256(json.dumps(tree(sdk), sort_keys=True).encode()).hexdigest()
+        if actual != "490b863bb9391c5d6baff77c2aa9b5a7c6192349ae10616c8d1594f5576f820d":
+            raise ValueError("installed xboxrecomp sources changed")
+    elif git("rev-parse", "HEAD") != SDK_REV or git("status", "--porcelain"):
         raise ValueError(f"use a clean xboxrecomp checkout at {SDK_REV}")
     import capstone
     if capstone.__version__ != "5.0.6":
@@ -162,8 +168,12 @@ def configure(sdk, work):
             raise FileNotFoundError(f"{name} missing; install {folder} or add it to PATH")
         return Path(available).resolve()
 
-    clang = resolve_tool("clang-cl.exe", "llvm-23.1.7/bin")
-    ninja = resolve_tool("ninja.exe", "ninja-1.13.2")
+    if sdk == ROOT.parent / "tools" / ("xboxrecomp-" + SDK_REV):
+        clang = sdk.parent / "llvm/bin/clang-cl.exe"
+        ninja = sdk.parent / "ninja.exe"
+    else:
+        clang = resolve_tool("clang-cl.exe", "llvm-23.1.7/bin")
+        ninja = resolve_tool("ninja.exe", "ninja-1.13.2")
     return ["-S", ROOT, "-B", work / "build", "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release",
             f"-DCMAKE_C_COMPILER:FILEPATH={clang}", f"-DCMAKE_MAKE_PROGRAM:FILEPATH={ninja}",
             f"-DSDK:PATH={sdk}", f"-DWORK:PATH={work}"]
@@ -214,7 +224,7 @@ def compile_xbe(args, sdk, work, bundle, name):
     return exe, sorted(entries)
 
 
-def prepare(args):
+def prepare(args, setup=None):
     sdk = args.sdk.resolve(strict=True)
     toolchain(sdk)
     image = args.xbe.resolve(strict=True)
@@ -225,6 +235,10 @@ def prepare(args):
     digest = sp.check_output([args.cli.resolve(strict=True), "identify", image], text=True).strip()
     if not re.fullmatch("[0-9a-f]{64}", digest):
         raise ValueError("invalid XBE identity")
+    if work.exists():
+        raise FileExistsError(work)
+    if setup:
+        setup()
     work.mkdir(parents=True, exist_ok=False)
     bundle = work / "session"
     bundle.mkdir()
@@ -272,16 +286,19 @@ def prepare(args):
     return 0
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+def main(setup=None, installed=None):
+    parser = argparse.ArgumentParser(prog="xbox-native" if installed else None, description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     prep = commands.add_parser("prepare", help="compile and execute bounded discovery probes")
     prep.add_argument("xbe", type=Path, metavar="XBE_OR_ISO")
     prep.add_argument("output", type=Path)
-    prep.add_argument("--sdk", type=Path, required=True)
-    prep.add_argument("--cli", type=Path, required=True)
+    if installed:
+        prep.set_defaults(**installed)
+    else:
+        prep.add_argument("--sdk", type=Path, required=True)
+        prep.add_argument("--cli", type=Path, required=True)
+        prep.add_argument("--cmake", default="cmake")
     prep.add_argument("--module", action="append", default=[], help="select a root XBE instead of preparing all secondary modules")
-    prep.add_argument("--cmake", default="cmake")
     prep.add_argument("--seconds", type=int, choices=range(5, 61), metavar="5..60", default=18)
     play = commands.add_parser("run", help="verify and launch a prepared session")
     play.add_argument("session", type=Path)
@@ -290,7 +307,7 @@ def main():
     args = parser.parse_args()
     if args.command == "run":
         return run(args.session.resolve(), args.disc.resolve() if args.disc else None, args.d3d11)
-    return prepare(args)
+    return prepare(args, setup=setup)
 
 
 if __name__ == "__main__":

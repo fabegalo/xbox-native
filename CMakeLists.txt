@@ -47,3 +47,24 @@ if(BUILD_TESTING)
     add_test(NAME content.inspect COMMAND inspect-test)
     set_tests_properties(content.library content.inspect PROPERTIES TIMEOUT 15)
 endif()
+
+if(WIN32 AND XBOX_PIN_LLVM)
+    # Deliver the same Clang and Ninja used by the release preset. Keep developer
+    # checkouts and package caches off the target's PATH.
+    get_filename_component(llvm_bin "${CMAKE_CXX_COMPILER}" DIRECTORY)
+    get_filename_component(cmake_bin "${CMAKE_COMMAND}" DIRECTORY)
+    install(DIRECTORY src/aot DESTINATION bin PATTERN "__pycache__" EXCLUDE)
+    install(PROGRAMS "${CMAKE_MAKE_PROGRAM}" DESTINATION bin/tools)
+    install(PROGRAMS "${CMAKE_COMMAND}" DESTINATION bin/tools/cmake/bin)
+    install(DIRECTORY "${cmake_bin}/../share/" DESTINATION bin/tools/cmake/share
+            PATTERN "Help" EXCLUDE PATTERN "Vim" EXCLUDE)
+    install(DIRECTORY "${cmake_bin}/../doc/cmake/" DESTINATION bin/tools/licenses/cmake
+            FILES_MATCHING PATTERN "Copyright.txt")
+    install(PROGRAMS "${llvm_bin}/clang-cl.exe" "${llvm_bin}/lld-link.exe"
+            "${llvm_bin}/llvm-lib.exe" "${llvm_bin}/llvm-mt.exe" "${llvm_bin}/llvm-rc.exe"
+            DESTINATION bin/tools/llvm/bin)
+    install(DIRECTORY "${llvm_bin}/../lib/clang/23/" DESTINATION bin/tools/llvm/lib/clang/23)
+    configure_file(cmake/stage-aot.cmake.in stage-aot.cmake @ONLY)
+    install(SCRIPT "${CMAKE_CURRENT_BINARY_DIR}/stage-aot.cmake")
+    target_compile_definitions(xbox-native PRIVATE XBOX_PORTABLE_AOT NOMINMAX)
+endif()

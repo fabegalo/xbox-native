@@ -13,6 +13,7 @@ import handoff
 import disc
 import discover
 import prepare
+import portable
 
 
 def sequence(address, pointer, posted):
@@ -35,6 +36,30 @@ def resolve(code, writable=True):
 
 
 class Preparation(unittest.TestCase):
+    def test_existing_tools_require_no_setup(self):
+        with patch.object(portable, "development_environment", return_value={"PATH": "system"}), \
+                patch.object(portable, "request_build_tools") as request, patch.dict("os.environ"):
+            portable.configure()
+            request.assert_not_called()
+            self.assertEqual(portable.os.environ["PATH"].split(portable.os.pathsep)[:2],
+                             [str(portable.TOOLS / "llvm/bin"), str(portable.TOOLS)])
+
+    def test_missing_tools_are_rechecked(self):
+        with patch.object(portable, "development_environment", side_effect=[None, None]), \
+                patch.object(portable, "request_build_tools") as request:
+            with self.assertRaises(RuntimeError):
+                portable.configure()
+            request.assert_called_once_with()
+
+    def test_private_sdk_hash_mismatch(self):
+        with tempfile.TemporaryDirectory() as folder:
+            with patch.object(prepare, "ROOT", Path(folder) / "aot"):
+                sdk = Path(folder) / "tools" / ("xboxrecomp-" + prepare.SDK_REV)
+                sdk.mkdir(parents=True)
+                (sdk / "extra.py").touch()
+                with self.assertRaisesRegex(ValueError, "sources changed"):
+                    prepare.toolchain(sdk)
+
     def test_relocated_device_and_members(self):
         for slot, ptr, posted in [(0x2000, 44, 88), (0x2028, 48, 80)]:
             code = sequence(slot, ptr, posted)

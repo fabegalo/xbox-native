@@ -1,0 +1,37 @@
+# Executed at install time on the build machine. The installed CLI is self-contained
+# apart from the Windows SDK/MSVC development files provisioned at first preparation.
+set(bin "$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}/bin")
+set(cache "@CMAKE_CURRENT_BINARY_DIR@/_deps/aot")
+file(MAKE_DIRECTORY "${cache}" "${bin}/tools/licenses")
+function(fetch asset source digest)
+    file(DOWNLOAD "${source}" "${cache}/${asset}" EXPECTED_HASH "SHA256=${digest}"
+         TLS_VERIFY ON TIMEOUT 180)
+endfunction()
+fetch(python.zip "https://www.python.org/ftp/python/3.14.11/python-3.14.11-embed-amd64.zip"
+      52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964)
+fetch(capstone.whl "https://files.pythonhosted.org/packages/da/72/ff7894c2fb5716d9a3ce9c27ba34b29d991a11d8442d2ef0fcdc5564ba7e/capstone-5.0.6-py3-none-win_amd64.whl"
+      761c3deae00b22ac697081cdae1383bb90659dd0d79387a09cf5bdbb22b17064)
+fetch(xboxrecomp.zip "https://codeload.github.com/sp00nznet/xboxrecomp/zip/e71693bb389e604cefd2f39dc35cc18b1a8ff5c2"
+      cd264b83b6ca5be4d2653db702e78f4abafe9da1b56a9b9523a6cbaadd0086ef)
+set(llvm "https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-23.1.7")
+fetch(LLVM.txt "${llvm}/llvm/LICENSE.TXT" 8d85c1057d742e597985c7d4e6320b015a9139385cff4cbae06ffc0ebe89afee)
+fetch(Clang.txt "${llvm}/clang/LICENSE.TXT" ebcd9bbf783a73d05c53ba4d586b8d5813dcdf3bbec50265860ccc885e606f47)
+fetch(Ninja.txt "https://raw.githubusercontent.com/ninja-build/ninja/v1.13.2/COPYING"
+      eb7e9ab9690124c5c9f42bdc81383d886a3dede26345b6ed15bbad7caf81f7ea)
+fetch(Capstone.txt "https://raw.githubusercontent.com/capstone-engine/capstone/5.0.6/LICENSE.TXT"
+      65e9ed46a59976eda8f5bd1ea79a680dea38dd299c760bc9a8d87a764ef5029b)
+foreach(doc LLVM Clang Ninja Capstone)
+    file(COPY "${cache}/${doc}.txt" DESTINATION "${bin}/tools/licenses")
+endforeach()
+file(ARCHIVE_EXTRACT INPUT "${cache}/python.zip" DESTINATION "${bin}/python")
+file(ARCHIVE_EXTRACT INPUT "${cache}/capstone.whl" DESTINATION "${bin}/python")
+# Only sources needed for offline translation and their notices. Exclude SDK fixtures.
+set(sdk "xboxrecomp-e71693bb389e604cefd2f39dc35cc18b1a8ff5c2")
+file(ARCHIVE_EXTRACT INPUT "${cache}/xboxrecomp.zip" DESTINATION "${cache}")
+foreach(item CMakeLists.txt LICENSE NOTICE cmake include src templates tools)
+    file(COPY "${cache}/${sdk}/${item}" DESTINATION "${bin}/tools/${sdk}" PATTERN "*.xbe" EXCLUDE)
+endforeach()
+file(WRITE "${bin}/python/python314._pth"
+     "python314.zip\n.\n../aot\n../tools/xboxrecomp-e71693bb389e604cefd2f39dc35cc18b1a8ff5c2\n")
+execute_process(COMMAND "${bin}/python/python.exe" -I -B "${bin}/aot/portable.py" check
+                COMMAND_ERROR_IS_FATAL ANY)
