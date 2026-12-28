@@ -14,11 +14,12 @@ out = Path(".local/artifacts").resolve()
 out.mkdir(exist_ok=False)
 version = os.environ["PROJECT_VERSION"]
 archive = out / f"{project}-{version}-windows-x64.zip"
+sdk = "tools/xboxrecomp-1e143c6ed4807d5e596b3e23a3d610f2e2e12584"
 required = ["LICENSE", "README.md", "README.pt-BR.md", "msvcp140.dll", "vcruntime140.dll",
             project + ".exe", "python/python.exe", "python/LICENSE.txt", "python/python314.zip", "aot/portable.py",
             "tools/ninja.exe", "tools/llvm/bin/clang-cl.exe", "tools/cmake/bin/cmake.exe",
             "tools/licenses/Clang.txt", "tools/licenses/LLVM.txt", "tools/licenses/Ninja.txt",
-            "tools/licenses/Capstone.txt", "tools/xboxrecomp-e71693bb389e604cefd2f39dc35cc18b1a8ff5c2/NOTICE"]
+            "tools/licenses/Capstone.txt", f"{sdk}/NOTICE", f"{sdk}/LICENSE"]
 for item in required:
     if not (root / item).is_file() or not (root / item).stat().st_size:
         raise ValueError(f"Missing file: {item}")
@@ -72,6 +73,25 @@ with tempfile.TemporaryDirectory(prefix="Native clean ") as new:
 
     assert invoke(project + ".exe", "--version").strip() == version
     assert "Native AOT tools ready" in invoke(project + ".exe", "check")
+    # Exercise the shipped modules and decoder outside the source checkout.
+    contracts = Path(new) / "aot.py"
+    contracts.write_bytes(Path("tests/aot.py").read_bytes())
+    invoke("python/python.exe", "-I", "-B", contracts)
+    # Some SDK subprojects reference files only when generating the build.
+    # Configure the real target without shipping or executing guest content.
+    invoke("python/python.exe", "-I", "-B", "-c", """
+from pathlib import Path
+import portable, prepare, subprocess
+if not portable.development_environment():
+    raise RuntimeError("Missing CI build tools")
+portable.configure()
+work = Path.cwd() / "AOT probe"
+(work / "gen").mkdir(parents=True)
+for name in ("missing", "observed", "kernel_bridge", "xbox_memory_layout",
+             "kernel_hal", "kernel_path", "d3d11_host_win32", "nv2a_pb_d3d11"):
+    (work / (name + ".c")).touch()
+subprocess.run([portable.CMAKE, *prepare.configure(portable.SDK, work)], check=True)
+""")
     cmds = 'init "empty folder"\nexit\n'
     assert "Library ready" in invoke(project + ".exe", stdin=cmds)
     assert (Path(new) / "empty folder/games").is_dir()

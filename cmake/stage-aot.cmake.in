@@ -11,8 +11,6 @@ fetch(python.zip "https://www.python.org/ftp/python/3.14.11/python-3.14.11-embed
       52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964)
 fetch(capstone.whl "https://files.pythonhosted.org/packages/da/72/ff7894c2fb5716d9a3ce9c27ba34b29d991a11d8442d2ef0fcdc5564ba7e/capstone-5.0.6-py3-none-win_amd64.whl"
       761c3deae00b22ac697081cdae1383bb90659dd0d79387a09cf5bdbb22b17064)
-fetch(xboxrecomp.zip "https://codeload.github.com/sp00nznet/xboxrecomp/zip/e71693bb389e604cefd2f39dc35cc18b1a8ff5c2"
-      cd264b83b6ca5be4d2653db702e78f4abafe9da1b56a9b9523a6cbaadd0086ef)
 set(llvm "https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-23.1.7")
 fetch(LLVM.txt "${llvm}/llvm/LICENSE.TXT" 8d85c1057d742e597985c7d4e6320b015a9139385cff4cbae06ffc0ebe89afee)
 fetch(Clang.txt "${llvm}/clang/LICENSE.TXT" ebcd9bbf783a73d05c53ba4d586b8d5813dcdf3bbec50265860ccc885e606f47)
@@ -25,13 +23,36 @@ foreach(doc LLVM Clang Ninja Capstone)
 endforeach()
 file(ARCHIVE_EXTRACT INPUT "${cache}/python.zip" DESTINATION "${bin}/python")
 file(ARCHIVE_EXTRACT INPUT "${cache}/capstone.whl" DESTINATION "${bin}/python")
-# Only sources needed for offline translation and their notices. Exclude SDK fixtures.
-set(sdk "xboxrecomp-e71693bb389e604cefd2f39dc35cc18b1a8ff5c2")
-file(ARCHIVE_EXTRACT INPUT "${cache}/xboxrecomp.zip" DESTINATION "${cache}")
-foreach(item CMakeLists.txt LICENSE NOTICE cmake include src templates tools)
-    file(COPY "${cache}/${sdk}/${item}" DESTINATION "${bin}/tools/${sdk}" PATTERN "*.xbe" EXCLUDE)
-endforeach()
+# Git runs only on the packaging machine. Export tracked blobs from the pinned
+# commit without inheriting the builder's checkout, line endings or local edits.
+find_package(Git REQUIRED)
+set(revision "1e143c6ed4807d5e596b3e23a3d610f2e2e12584")
+set(sdk "xboxrecomp-${revision}")
+set(objects "${cache}/xboxrecomp.git")
+execute_process(COMMAND "${GIT_EXECUTABLE}" init --bare -q "${objects}" COMMAND_ERROR_IS_FATAL ANY)
+set(git "${GIT_EXECUTABLE}" -C "${objects}" -c core.autocrlf=false)
+execute_process(COMMAND ${git} cat-file -e "${revision}^{commit}" RESULT_VARIABLE missing ERROR_QUIET)
+if(missing)
+    execute_process(COMMAND ${git} fetch --depth=1 --no-tags
+                    https://github.com/apexJCL/xboxrecomp.git "${revision}"
+                    COMMAND_ERROR_IS_FATAL ANY)
+endif()
+# The pinned Windows D3D and input subprojects configure these targets even
+# with XBOXRECOMP_BUILD_TESTS=OFF. They are excluded from the host build.
+execute_process(COMMAND ${git} archive --format=zip "--prefix=${sdk}/"
+                "--output=${cache}/${sdk}.zip" "${revision}" --
+                CMakeLists.txt LICENSE NOTICE LICENSES cmake include src templates tools
+                tests/d3d8_smoke tests/d3dcompile_smoke tests/d3d11_backend_smoke
+                tests/d3d8_hlsl_split tests/d3d8_msl_split tests/d3d8_glsl_split
+                tests/shader_cache tests/basic_shaders tests/shader_key_parity
+                tests/pad_map tests/input_keyboard tests/input_keyboard_map tests/input_bindings
+                tests/input_text tests/input_pointer tests/input_touch tests/input_tilt
+                tests/enhance_tilt tests/input_joy tests/enhance_joy tests/input_ffb
+                tests/input_xinput_imports
+                third_party/stb third_party/musl-math third_party/microui ":(exclude)*.xbe"
+                COMMAND_ERROR_IS_FATAL ANY)
+file(ARCHIVE_EXTRACT INPUT "${cache}/${sdk}.zip" DESTINATION "${bin}/tools")
 file(WRITE "${bin}/python/python314._pth"
-     "python314.zip\n.\n../aot\n../tools/xboxrecomp-e71693bb389e604cefd2f39dc35cc18b1a8ff5c2\n")
+     "python314.zip\n.\n../aot\n../tools/${sdk}\n")
 execute_process(COMMAND "${bin}/python/python.exe" -I -B "${bin}/aot/portable.py" check
                 COMMAND_ERROR_IS_FATAL ANY)

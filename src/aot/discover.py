@@ -140,50 +140,36 @@ def kernel_source(source):
                           r"    if (digit == '2' && (*rest == '\\' || *rest == '/')) return 0;")
 
 
-def present_source(source, window):
-    size = re.search(r"s_fb_width = (\d+), s_fb_height = (\d+);", window)
-    if not size:
-        raise ValueError("unknown framebuffer dimensions")
-    # A resolve can change the render target before FLIP. Keep the scale
-    # with the completed surface, alongside its saved offset and pitch.
+def window_source(source):
+    # Discovery uses a real swap chain. Only interactive sessions show it.
+    style = " | WS_VISIBLE,"
+    if source.count(style) != 2:
+        raise ValueError("unexpected SDK window creation")
+    return source.replace(style, ' | (getenv("RECOMP_FB_WINDOW") ? WS_VISIBLE : 0),')
+
+
+def sample_source(source):
+    # Convert coordinates exactly once, before host render scaling. The
+    # texture pitch and resolve coordinates already describe physical samples.
     edits = [
-        ("drawn_w, drawn_h, drawn_bpp;", "drawn_w, drawn_h, drawn_bpp, drawn_scale_y;"),
-        ("s_gpu.drawn_bpp = surface_bpp();",
-         "s_gpu.drawn_bpp = surface_bpp();\n"
-         "    s_gpu.drawn_scale_y = s_gpu.aa_sy > 1.5f ? 2 : 1;\n"
-         "    if (s_gpu.clip_w == 2 * DISPLAY_WIDTH && s_gpu.clip_h == 2 * DISPLAY_HEIGHT &&\n"
-         "        !s_gpu.clip_x && !s_gpu.clip_y && s_gpu.drawn_bpp == 4 &&\n"
-         "        s_gpu.pitch == s_gpu.clip_w * s_gpu.drawn_bpp) s_gpu.drawn_scale_y = 2;"),
-        ("xbox_FramebufferWindowSetAA(s_gpu.aa_sy > 1.5f ? 2 : 1);\n"
-         "                xbox_FramebufferWindowPresent",
-         "xbox_FramebufferWindowSetAA(s_gpu.drawn_offset ? s_gpu.drawn_scale_y\n"
-         "                    : (s_gpu.aa_sy > 1.5f ? 2 : 1));\n"
-         "                xbox_FramebufferWindowPresent"),
+        ('#include "nv2a_backend_common.h"', '#include "nv2a_backend_common.h"\n#include "sample_grid.h"'),
+        ("UINT w = g->clip_x + g->clip_w, h = g->clip_y + g->clip_h;",
+         "UINT w = (g->clip_x + g->clip_w) * sample_columns(g->format);\n"
+         "    UINT h = (g->clip_y + g->clip_h) * sample_rows(g->format);"),
+        ("nv2a_vp_consts_fill(v, format, rt->w, rt->h, rt->pad, vc);",
+         "nv2a_vp_consts_fill(v, format, rt->w, rt->h, rt->pad, vc);\n"
+         "    vc->c[0] *= sample_columns(format);\n"
+         "    vc->c[1] *= sample_rows(format);"),
     ]
-    # Resolve outstanding hardware writes before software sampling, clears,
-    # signals and scanout. Never substitute a simpler shader for a new state.
-    edits += [
-        ("static void clear_surface(uint32_t param)\n{",
-         '#include "raster.h"\nstatic void clear_surface(uint32_t param)\n{\n    xbox_raster_sync();'),
-        ("static void xf_queue_flush(void)\n{",
-         '#include "color.inc"\nstatic void xf_queue_flush(void)\n{'),
-        ("    if (!s_xfq_n)\n        return;",
-         "    if (!s_xfq_n)\n        return;\n"
-         "    if (submit_color_triangles()) {\n"
-         "        s_xfq_n = s_xfq_px = 0;\n        return;\n    }\n    xbox_raster_sync();"),
-        ("        xf_rows_parallel(T, 1, 0, &cnt);",
-         "        xbox_raster_sync();\n        xf_rows_parallel(T, 1, 0, &cnt);"),
-        ("    if (!surface_begin_batch(mem))", "    xbox_raster_sync();\n    if (!surface_begin_batch(mem))"),
-        ("    /* BACK_END_WRITE_SEMAPHORE_RELEASE. The title's pointer",
-         "    if (method == 0x1D70 || method == 0x0130 || method == 0x0110 || method == 0x0100)\n"
-         "        xbox_raster_sync();\n    /* BACK_END_WRITE_SEMAPHORE_RELEASE. The title's pointer"),
-        ("        if (s_backend_present_sync)", "        xbox_raster_sync();\n        if (s_backend_present_sync)"),
-    ]
-    for old, new in edits:
-        if source.count(old) != 1:
-            raise ValueError("unexpected SDK presentation code")
-        source = source.replace(old, new)
-    return source.replace("DISPLAY_WIDTH", size[1]).replace("DISPLAY_HEIGHT", size[2])
+    for op, box in (("draw", "cb"), ("clear", "b")):
+        edits.append((f"nv2a_{op}_box(g, rt->w, rt->h, {box})",
+                      f"sample_box(g->format, {box}, nv2a_{op}_box(g, rt->w / sample_columns(g->format), "
+                      f"rt->h / sample_rows(g->format), {box}))"))
+    for anchor, replacement in edits:
+        if source.count(anchor) != 1:
+            raise ValueError("unexpected SDK sample grid")
+        source = source.replace(anchor, replacement)
+    return source
 
 
 def strict_stubs(source):
@@ -231,9 +217,10 @@ def generate(work, sdk, entries):
     if (InterlockedCompareExchange(&xbox_native_masked_threads, 0, 0)) return 1;"""))
     bridge = (sdk / "src/kernel/kernel_bridge.c").read_text(encoding="utf8")
     write_if_changed(work / "kernel_bridge.c", bridge_source(bridge))
-    gpu = (sdk / "src/kernel/nv2a_pb_exec.c").read_text(encoding="utf8")
-    window = (sdk / "src/video/fb_present.c").read_text(encoding="utf8")
-    write_if_changed(work / "nv2a_pb_exec.c", present_source(gpu, window))
+    window = (sdk / "src/d3d/d3d11_host_win32.c").read_text(encoding="utf8")
+    write_if_changed(work / "d3d11_host_win32.c", window_source(window))
+    backend = (sdk / "src/d3d/nv2a_pb_d3d11.c").read_text(encoding="utf8")
+    write_if_changed(work / "nv2a_pb_d3d11.c", sample_source(backend))
     missing = work / "gen/recomp_stubs_unresolved.c"
     stubs = strict_stubs(missing.read_text(encoding="utf8")) if missing.exists() else ""
     observed = translate(work, image, binary, sections, entries)

@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src/aot"))
 import audio_mmio
+import callbacks
 import handoff
 import disc
 import discover
@@ -37,6 +38,67 @@ def resolve(code, writable=True):
 
 
 class Preparation(unittest.TestCase):
+    @unittest.skipUnless(importlib.util.find_spec("capstone"), "optional AOT decoder")
+    def test_callback_selector(self):
+        from capstone import Cs, CS_ARCH_X86, CS_MODE_32
+        cs = Cs(CS_ARCH_X86, CS_MODE_32)
+        cs.detail = True
+        for base in (0x1000, 0x180000):
+            left, right = base + 32, base + 48
+            code = bytearray(b"\xcc" * 64)
+            code[:16] = (b"\x85\xc0\x74\x06\xb8" + struct.pack("<I", left)
+                         + b"\xc3\xb8" + struct.pack("<I", right) + b"\xc3")
+            code[32:37] = code[48:53] = b"\x8b\x44\x24\x04\xc3"
+
+            def found(known):
+                return set(callbacks.returned_methods(bytes(code), base, known, cs.disasm))
+
+            self.assertEqual(found({base, left}), {right})
+            self.assertFalse(found({base}))
+            code[51] = 8
+            self.assertFalse(found({base, left}))
+            code[51] = 4
+            code[3] = 5
+            self.assertFalse(found({base, left}))
+
+    @unittest.skipUnless(importlib.util.find_spec("capstone"), "optional AOT decoder")
+    def test_callback_tables(self):
+        from capstone import Cs, CS_ARCH_X86, CS_MODE_32
+        cs = Cs(CS_ARCH_X86, CS_MODE_32)
+        cs.detail = True
+        base, table = 0x2000, 0x4000
+        left, right, thunk, leaf = [base + i for i in (64, 80, 96, 120)]
+        known = {base, left, right}
+        sections = [
+            dict(name=".text", executable=True, raw_addr="0", raw_size=128, virtual_addr=hex(base)),
+            dict(name=".rdata", raw_addr="128", raw_size=12),
+            dict(name=".data", raw_addr="140", raw_size=0, virtual_addr=hex(table),
+                 writable=True, virtual_size=64),
+        ]
+
+        def resolve(target=left, neighbor=right, repeated=True, leaf_code=b"\x0c\xff\xc3"):
+            # A table populated by a constructor and a read-only method table.
+            code = bytearray(b"\xcc" * 128)
+            init = (b"\xb9" + struct.pack("<I", thunk)
+                    + b"\xc7\x05" + struct.pack("<II", table, left)
+                    + b"\x89\x0d" + struct.pack("<I", table + 4)
+                    + b"\xc7\x05" + struct.pack("<II", table + 8, neighbor))
+            if repeated:
+                init += b"\x89\x0d" + struct.pack("<I", table + 12)
+            code[:len(init)+1] = init + b"\xc3"
+            code[96:103] = b"\x8b\x01\xe9" + struct.pack("<i", target - thunk - 7)
+            code[120:123] = leaf_code
+            code += struct.pack("<III", left, leaf, right)
+            return callbacks.recover(bytes(code), sections, known, cs.disasm)
+
+        self.assertEqual(resolve(), {leaf, thunk})
+        self.assertEqual(resolve(leaf_code=b"\xeb\x01\xc3"), {thunk})
+        self.assertEqual(resolve(repeated=False), {leaf})
+        self.assertEqual(resolve(target=left + 1), {leaf})
+        self.assertEqual(resolve(neighbor=0), {leaf})
+        sections[-1]["writable"] = False
+        self.assertEqual(resolve(), {leaf})
+
     @unittest.skipUnless(importlib.util.find_spec("capstone"), "optional AOT decoder")
     def test_split_frame_recovery(self):
         # The second byte of FLD ST(2) also decodes as RET imm16.
@@ -152,6 +214,48 @@ class Preparation(unittest.TestCase):
             with self.assertRaises(ValueError):
                 handoff.requested(bad, images)
 
+    def test_discovery_forwards_page_only_to_requested_module(self):
+        with tempfile.TemporaryDirectory() as folder:
+            work = Path(folder)
+            bundle = work / "session"
+            (bundle / "media").mkdir(parents=True)
+            media = {"Other.xbe": "abc", "Next.xbe": "def"}
+            for name in media:
+                (bundle / "media" / name).touch()
+            exe = work / "host"
+            exe.touch()
+            page = work / "page"
+            page.write_bytes((bytes(8) + rb"\Device\CdRom0;NEXT.xbe").ljust(4096, b"\0"))
+            with patch.object(prepare, "compile_xbe", return_value=(exe, [])) as compile:
+                prepare.compile_modules(None, None, work, bundle, media, list(media), page)
+                self.assertEqual([c.kwargs["page"] for c in compile.call_args_list], [None, page])
+                page.write_bytes(b"partial")
+                with self.assertRaises(ValueError):
+                    prepare.compile_modules(None, None, work, bundle, media, list(media), page)
+
+    def test_cache_extension_is_bounded_and_only_for_loaders(self):
+        with tempfile.TemporaryDirectory() as folder:
+            session = Path(folder)
+            cache = session / "state/Cache"
+            cache.mkdir(parents=True)
+            page = session / "page"
+
+            def polls(output):
+                with patch.object(prepare.sp, "Popen") as process, \
+                        patch.object(prepare.time, "monotonic", side_effect=[0, 6, 181]), \
+                        patch.object(prepare, "print"):
+                    child = process.return_value.__enter__.return_value
+                    child.poll.return_value = None
+                    prepare.observe("host", session, session / "log", 5, output=output)
+                    child.terminate.assert_called_once()
+                    child.wait.assert_called_once()
+                    return child.poll.call_count
+
+            self.assertEqual(polls(page), 2)
+            (cache / "data").write_bytes(b"x")
+            self.assertEqual(polls(None), 2)
+            self.assertEqual(polls(page), 3)
+
     def test_supervisor_only_follows_guest_requests(self):
         with tempfile.TemporaryDirectory() as folder:
             bundle = Path(folder)
@@ -188,6 +292,14 @@ class Preparation(unittest.TestCase):
                      "MEM8(0xFEC0018B) = 2;", "eax = MEM8(0xFEC0010B);"):
             self.assertEqual(audio_mmio.lower_audio(code), code)
 
+    def test_discovery_window_visibility(self):
+        style = "WS_OVERLAPPEDWINDOW | WS_VISIBLE,"
+        src = style + "\n" + style
+        result = discover.window_source(src)
+        self.assertEqual(result.count('getenv("RECOMP_FB_WINDOW") ? WS_VISIBLE : 0'), 2)
+        with self.assertRaises(ValueError):
+            discover.window_source(style)
+
     def test_table_leaf_requires_two_known_neighbors(self):
         from types import SimpleNamespace
         import callbacks
@@ -220,6 +332,13 @@ class Preparation(unittest.TestCase):
             self.assertNotIn("RECOMP_FB_DUMP", prepare.settings(True))
             self.assertNotIn("RECOMP_FB_WINDOW", prepare.settings(False))
             self.assertEqual(prepare.settings(True)["RECOMP_FB_WINDOW"], "1")
+            for window in (True, False):
+                settings = prepare.settings(window)
+                self.assertEqual(settings["RECOMP_PB_BACKEND"], "d3d11")
+                self.assertEqual(settings["RECOMP_VBLANK"], "paced")
+                self.assertEqual(settings["RECOMP_TITLE_KEVENTS"], "1")
+                self.assertEqual(settings["RECOMP_STORAGE_RAM_CACHE"], "0")
+                self.assertEqual(settings["RECOMP_GUEST_CPUS"], "one")
 
     def test_invalidation_and_state(self):
         with tempfile.TemporaryDirectory() as folder:

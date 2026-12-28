@@ -47,6 +47,8 @@ if(BUILD_TESTING)
     add_executable(inspect-test tests/inspect.cpp)
     target_link_libraries(inspect-test PRIVATE xbox-content)
     add_test(NAME content.inspect COMMAND inspect-test)
+    add_executable(sample-grid-test tests/sample_grid.cpp)
+    add_test(NAME gpu.sample-grid COMMAND sample-grid-test)
     set_tests_properties(content.library content.inspect PROPERTIES TIMEOUT 15)
 endif()
 

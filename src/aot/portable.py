@@ -51,9 +51,9 @@ def development_environment():
 
 
 def request_build_tools():
-    message = ("A preparaÃƒÆ’Ã‚Â§ÃƒÆ’Ã‚Â£o precisa das ferramentas C++ da Microsoft e do Windows SDK. "
+    message = ("A preparação precisa das ferramentas C++ da Microsoft e do Windows SDK. "
                "Abrir o instalador oficial com os componentes selecionados? "
-               "O Windows pode solicitar permissÃƒÆ’Ã‚Â£o de administrador.")
+               "O Windows pode solicitar permissão de administrador.")
     if ctypes.windll.user32.MessageBoxW(None, message, "xbox-native", 0x124) != 6:
         raise RuntimeError("Preparation cancelled before installing build tools")
     # Let Microsoft's signed bootstrapper handle licensing, elevation and progress.

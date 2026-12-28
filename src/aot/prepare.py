@@ -8,16 +8,18 @@ import re
 import shutil
 import subprocess as sp
 import sys
+import tempfile
 import time
 
 from disc import component, modules, unpack
-from handoff import launch
+from handoff import launch, requested
 from discover import complete_frames, generate
 
 ROOT = Path(__file__).resolve().parent
-SDK_REV = "e71693bb389e604cefd2f39dc35cc18b1a8ff5c2"
+SDK_REV = "1e143c6ed4807d5e596b3e23a3d610f2e2e12584"
 HOST = "xbox-aot.exe"
-CONTRACT = ("prepare.py", "disc.py", "bridge.py", "handoff.py", "discover.py", "host.c", "settings.c", "audio_mmio.py", "callbacks.py", "CMakeLists.txt", "color.inc", "raster.h", "raster.c")
+CONTRACT = ("prepare.py", "disc.py", "bridge.py", "handoff.py", "discover.py", "host.c",
+            "settings.c", "audio_mmio.py", "callbacks.py", "sample_grid.h", "CMakeLists.txt")
 
 
 def sha(path):
@@ -37,8 +39,12 @@ def tree(root):
 
 def settings(window):
     env = {k: v for k, v in os.environ.items() if not k.startswith(("RECOMP_", "XBOX_NATIVE_"))}
-    env.update(RECOMP_USB="1", RECOMP_PB_EXEC="1", RECOMP_UNIMPL_TRAP="1",
-               RECOMP_VBLANK="1", RECOMP_AC97_READY="1", RECOMP_FLIP_PACING="1")
+    # Keep guest threads on one CPU, with device workers scheduled separately.
+    # Use the session's cache partition across quick reboots into another XBE.
+    env.update(RECOMP_GUEST_CPUS="one", RECOMP_STORAGE_RAM_CACHE="0",
+               RECOMP_USB="1", RECOMP_PB_EXEC="1", RECOMP_UNIMPL_TRAP="1",
+               RECOMP_VBLANK="paced", RECOMP_TITLE_KEVENTS="1",
+               RECOMP_PB_BACKEND="d3d11", RECOMP_AC97_READY="1", RECOMP_FLIP_PACING="1")
     if window:
         env["RECOMP_FB_WINDOW"] = "1"
     return env
@@ -65,11 +71,9 @@ def verified(bundle):
     return entry.lower(), images, manifest["identity"]["sectors"]
 
 
-def run(bundle, disc=None, gpu=False):
+def run(bundle, disc=None):
     entry, images, sectors = verified(bundle)
     env = settings(True)
-    if gpu:
-        env["XBOX_NATIVE_D3D11"] = "1"
     system = None if entry == "default.xbe" else entry
     if disc:
         first, modules, sectors = verified(disc)
@@ -98,11 +102,15 @@ def catalog(bundle, entry, identity):
     return images
 
 
-def observe(exe, session, log, seconds, source=None, name=None):
+def observe(exe, session, log, seconds, source=None, name=None, *, page=None, output=None):
     # Only a failed dispatch can request more code. Never compile
     # or resume within the guest process. A timeout is not a boot verdict.
     env = settings(False)
     env["RECOMP_MUTE"] = "1"
+    if page:
+        env["XBOX_NATIVE_IN"] = str(page)
+    if output:
+        env["XBOX_NATIVE_OUT"] = str(output)
     if source:
         env["XBOX_NATIVE_SOURCE"] = str(source)
         env["XBOX_NATIVE_IMAGE"] = name
@@ -113,12 +121,22 @@ def observe(exe, session, log, seconds, source=None, name=None):
     with log.open("wb") as stream, sp.Popen(
         [str(exe)], cwd=session, env=env, stdout=stream, stderr=sp.STDOUT
     ) as child:
-        deadline = time.monotonic() + seconds
+        start = time.monotonic()
+        deadline = start + seconds
+        # An installer may still be populating Z: for the next executable.
+        # Give it one bounded extension, only on multi-module disc boot.
+        cache = session / "state/Cache"
+        pending = bool(output)
         try:
             while child.poll() is None:
                 if log.stat().st_size > 8 * 1024 * 1024:
                     raise RuntimeError("probe output exceeded limit")
                 if time.monotonic() >= deadline:
+                    if pending and any(p.is_file() for p in cache.rglob("*")):
+                        print("Waiting for the disc loader to finish writing the cache", flush=True)
+                        deadline = start + 180
+                        pending = False
+                        continue
                     return None
                 time.sleep(0.1)
         finally:
@@ -141,9 +159,9 @@ def toolchain(sdk):
 
     installed = ROOT.parent / "tools" / ("xboxrecomp-" + SDK_REV)
     if sdk == installed:
-        # Hash of the 456 installed source files selected from the locked SDK archive.
+        # Verify the installed source subset and notices before importing any tools.
         actual = hashlib.sha256(json.dumps(tree(sdk), sort_keys=True).encode()).hexdigest()
-        if actual != "490b863bb9391c5d6baff77c2aa9b5a7c6192349ae10616c8d1594f5576f820d":
+        if actual != "567e83075f0f11d44af33706a81f56df3d4e2b46a3c2e987febe21c6aa1b86cd":
             raise ValueError("installed xboxrecomp sources changed")
     elif git("rev-parse", "HEAD") != SDK_REV or git("status", "--porcelain"):
         raise ValueError(f"use a clean xboxrecomp checkout at {SDK_REV}")
@@ -179,45 +197,51 @@ def configure(sdk, work):
             f"-DSDK:PATH={sdk}", f"-DWORK:PATH={work}"]
 
 
-def compile_xbe(args, sdk, work, bundle, name):
-    prefix = ("\\Device\\CdRom0\\" if (bundle / "media/default.xbe").exists()
-              else "\\Device\\Harddisk0\\Partition2\\")
-    guest_path = prefix + name.replace("/", "\\")
-    if len(guest_path.encode("ascii")) >= 64:
-        raise ValueError("guest image path exceeds the runtime limit")
+def stage(work, name, *command):
+    print(name, flush=True)
+    log = work / (name + ".log")
+    with log.open("wb") as stream:
+        result = sp.run(command, cwd=work, stdout=stream, stderr=sp.STDOUT, timeout=3600)
+    if result.returncode:
+        raise RuntimeError(f"{name} failed; see {log}")
 
-    def stage(name, *command):
-        print(name, flush=True)
-        log = work / (name + ".log")
-        with log.open("wb") as stream:
-            result = sp.run(command, cwd=work, stdout=stream, stderr=sp.STDOUT, timeout=3600)
-        if result.returncode:
-            raise RuntimeError(f"{name} failed; see {log}")
 
+def compile_xbe(args, sdk, work, bundle, name, *, page=None, output=None):
     python = (sys.executable, "-B", "-m")
-    stage("parse", *python, "tools.xbe_parser", "source.xbe", "--json", "metadata.json")
-    stage("analyze", *python, "tools.disasm", "source.xbe", "--analysis-json", "metadata.json",
+    stage(work, "parse", *python, "tools.xbe_parser", "source.xbe", "--json", "metadata.json")
+    stage(work, "analyze", *python, "tools.disasm", "source.xbe", "--analysis-json", "metadata.json",
           "-o", "meta")
     functions = work / "meta/functions.json"
     rows = json.loads(functions.read_text(encoding="utf8"))
     sections = json.loads((work / "metadata.json").read_text(encoding="utf8"))["sections"]
     if complete_frames((work / "source.xbe").read_bytes(), sections, rows):
         functions.write_text(json.dumps(rows, indent=2), encoding="utf8")
-    stage("translate", *python, "tools.recomp", "source.xbe", "--disasm-dir", "meta",
+    stage(work, "translate", *python, "tools.recomp", "source.xbe", "--disasm-dir", "meta",
           "-o", "lift", "--all", "--split", "80", "--gen-dir", "gen")
 
     from audio_mmio import lower_units
     lower_units(work / "gen")
+    return link_xbe(args, sdk, work, bundle, name, page=page, output=output)
+
+
+def link_xbe(args, sdk, work, bundle, name, *, page=None, output=None):
+    prefix = ("\\Device\\CdRom0\\" if (bundle / "media/default.xbe").exists()
+              else "\\Device\\Harddisk0\\Partition2\\")
+    guest_path = prefix + name.replace("/", "\\")
+    if len(guest_path.encode("ascii")) >= 64:
+        raise ValueError("guest image path exceeds the runtime limit")
     entries = set()
     exe = work / "build" / HOST
     for iteration in range(17):
         generate(work, sdk, entries)
         if not iteration:
-            stage("configure", args.cmake, *configure(sdk, work))
-        stage("compile", args.cmake, "--build", "build", "--config", "Release",
+            stage(work, "configure", args.cmake, *configure(sdk, work))
+        stage(work, "compile", args.cmake, "--build", "build", "--config", "Release",
               "--target", "xbox-aot", "--parallel", "4")
+        if output:
+            output.unlink(missing_ok=True)
         target = observe(exe, bundle, work / "probe.log", args.seconds,
-                         work / "source.xbe", guest_path)
+                         work / "source.xbe", guest_path, page=page, output=output)
         if target is None:
             break
         if target in entries:
@@ -261,19 +285,11 @@ def prepare(args, setup=None):
             or media[image.name] != digest or (not is_disc and tree(bundle / "media") != media)):
         raise ValueError("media changed during preparation")
 
-    exe, entries = compile_xbe(args, sdk, work, bundle, image.name)
-    translated = {}
-    for name in modules(image.name, media, args.module):
-        key = media[name]
-        if key in translated:
-            continue
-        folder = work / "modules" / key
-        folder.mkdir(parents=True)
-        shutil.copyfile(bundle / "media" / name, folder / "source.xbe")
-        child, translated[key] = compile_xbe(args, sdk, folder, bundle, name)
-        target = bundle / "modules" / key
-        target.mkdir(parents=True)
-        shutil.copyfile(child, target / HOST)
+    secondary = modules(image.name, media, args.module)
+    with tempfile.TemporaryDirectory(dir=work) as folder:
+        output = Path(folder) / "launch" if secondary else None
+        exe, entries = compile_xbe(args, sdk, work, bundle, image.name, output=output)
+        translated = compile_modules(args, sdk, work, bundle, media, secondary, output)
     shutil.copyfile(exe, bundle / HOST)
     identity = identities(bundle)
     if identity["image"] != digest or identity["media"] != media:
@@ -291,6 +307,27 @@ def prepare(args, setup=None):
     return 0
 
 
+def compile_modules(args, sdk, work, bundle, media, secondary, output):
+    first = None
+    if output and output.is_file():
+        catalog = {p.lower() for p in media if p.lower().endswith(".xbe")}
+        first = requested(output.read_bytes(), catalog)
+    translated = {}
+    for name in secondary:
+        key = media[name]
+        if key in translated:
+            continue
+        folder = work / "modules" / key
+        folder.mkdir(parents=True)
+        shutil.copyfile(bundle / "media" / name, folder / "source.xbe")
+        child, translated[key] = compile_xbe(args, sdk, folder, bundle, name,
+                                            page=output if name.lower() == first else None)
+        target = bundle / "modules" / key
+        target.mkdir(parents=True)
+        shutil.copyfile(child, target / HOST)
+    return translated
+
+
 def main(setup=None, installed=None):
     parser = argparse.ArgumentParser(prog="xbox-native" if installed else None, description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -304,14 +341,16 @@ def main(setup=None, installed=None):
         prep.add_argument("--cli", type=Path, required=True)
         prep.add_argument("--cmake", default="cmake")
     prep.add_argument("--module", action="append", default=[], help="select a root XBE instead of preparing all secondary modules")
-    prep.add_argument("--seconds", type=int, choices=range(5, 61), metavar="5..60", default=18)
+    prep.add_argument("--seconds", type=int, choices=range(5, 61), metavar="5..60", default=18,
+                      help="probe duration (disc loaders writing cache may run for up to 180 s)")
     play = commands.add_parser("run", help="verify and launch a prepared session")
     play.add_argument("session", type=Path)
     play.add_argument("--disc", type=Path, help="verified disc session mounted at startup")
-    play.add_argument("--d3d11", action="store_true", help="experimental NV2A hardware rasterization")
+    # Older shortcuts requested the now-default renderer explicitly.
+    play.add_argument("--d3d11", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.command == "run":
-        return run(args.session.resolve(), args.disc.resolve() if args.disc else None, args.d3d11)
+        return run(args.session.resolve(), args.disc.resolve() if args.disc else None)
     return prepare(args, setup=setup)
 
 

@@ -20,6 +20,7 @@ extern function lookup_observed(uint32_t);
 extern int recomp_dispatch_init(void);
 extern RECOMP_TLS uint32_t g_esp;
 extern void xbox_FramebufferWindowStart(void);
+extern void recomp_env_init(void);
 
 static LONG CALLBACK handle_mmio(EXCEPTION_POINTERS *ep) {
     if (ep->ExceptionRecord->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && xbox_VehMmioFault(ep))
@@ -86,6 +87,7 @@ void native_ac97_write(unsigned int address, unsigned char value) {
 }
 
 int main(void) {
+    recomp_env_init();
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
     const wchar_t *source = _wgetenv(L"XBOX_NATIVE_SOURCE");
     FILE *f = _wfopen(source ? source : L"source.xbe", L"rb");
