@@ -1,3 +1,4 @@
+#include "digest.hpp"
 #include "inspect.hpp"
 
 #include <algorithm>
@@ -163,6 +164,17 @@ Executable read_xbe(Extent file) {
         title.push_back(static_cast<char16_t>(u16(c, i)));
     return {title, u32(c, 8), u32(c, 0xac), u32(c, 0xa0), count, file.start, file.length, file.start != 0};
 }
+Executable read_source(const fs::path& path, std::ifstream& stream) {
+    const bool folder = fs::is_directory(path);
+    const auto input = folder ? resolve(path) : path;
+    require(fs::is_regular_file(input), "Expected a regular input file");
+    stream.open(input, std::ios::binary | std::ios::ate);
+    const auto size = stream.tellg();
+    require(size >= 0, "Cannot open input file");
+    const Extent file{stream, 0, static_cast<Offset>(size)};
+    if (folder || u32(file.read(0, 4), 0) == 0x48454258) return read_xbe(file);
+    return read_xbe(disc_executable(file));
+}
 } // namespace
 
 void init_library(const fs::path& root) {
@@ -172,14 +184,13 @@ void init_library(const fs::path& root) {
 }
 
 Executable inspect(const fs::path& path) {
-    const bool folder = fs::is_directory(path);
-    const auto input = folder ? resolve(path) : path;
-    require(fs::is_regular_file(input), "Expected a regular input file");
-    std::ifstream stream(input, std::ios::binary | std::ios::ate);
-    const auto size = stream.tellg();
-    require(size >= 0, "Cannot open input file");
-    const Extent file{stream, 0, static_cast<Offset>(size)};
-    if (folder || u32(file.read(0, 4), 0) == 0x48454258) return read_xbe(file);
-    return read_xbe(disc_executable(file));
+    std::ifstream stream;
+    return read_source(path, stream);
+}
+
+Identity identify(const fs::path& path) {
+    std::ifstream stream;
+    const auto xbe = read_source(path, stream);
+    return {xbe, sha256_extent(stream, xbe.offset, xbe.size)};
 }
 } // namespace xbox::content

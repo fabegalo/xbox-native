@@ -97,6 +97,19 @@ void exercise(const fs::path& dir) {
         check(e.from_disc == (path == disc) && e.offset == (path == disc ? file : 0) &&
               e.size == xbe.size(), "Incorrect extent");
     }
+    constexpr auto expected = "2a9647ca7f5a1c5ee2a3f2f0106b8ea9462e0c1e08f8296ae4a98265e879ed54";
+    for (const auto& path : {standalone, dir, disc})
+        check(xbox::content::identify(path).sha256 == expected, "Different identity for identical XBE");
+    auto revised = iso;
+    revised.back() ^= 1;
+    write(disc, revised);
+    check(xbox::content::identify(disc).sha256 == expected, "Disc padding included in identity");
+    revised[file + 0x1000] ^= 1;
+    write(disc, revised);
+    const auto changed = xbox::content::identify(disc);
+    check(changed.executable.title_id == 0x01234567 && changed.executable.version == 12 &&
+          changed.sha256 != expected, "Changed executable reused a title identity");
+
     write(standalone, iso);
     try {
         (void)inspect(dir);

@@ -10,7 +10,7 @@ Projeto de recompilação nativa offline para o **Xbox original**. O objetivo é
 
 ## Criar a biblioteca
 
-Use CMake 3.20 ou superior e um compilador C++20. Na raiz do repositório, com um gerador de configuração única como o Ninja, execute
+Use CMake 3.20 ou superior e um compilador C++20. No Linux, instale também o pacote de desenvolvimento do OpenSSL (libcrypto 1.1 ou superior). Na raiz do repositório, com um gerador de configuração única como o Ninja, execute
 
 ```sh
 cmake -S . -B .local/build -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -29,5 +29,7 @@ Com o Visual Studio, omita `-G Ninja`, compile com `--config Release`, teste com
 Para usar outra pasta gravável, substitua o `.` depois de `init` pelo caminho desejado. Repetir o comando preserva os arquivos existentes. O Git ignora as duas pastas de entrada na raiz do repositório. Mantenha os originais e os dados pessoais em privado.
 
 Use `xbox-native inspect <caminho>` com um XBE, uma pasta com `default.xbe` ou uma imagem XDVDFS sem compressão. A ferramenta lê título, ID, versão, máscara de região e número de seções sem extrair o disco. A identificação não comprova que o jogo roda.
+
+Use `xbox-native identify <caminho>` para calcular o SHA-256 do executável. O mesmo XBE tem a mesma identidade na pasta ou no disco. Os demais arquivos do jogo e do sistema são entradas separadas.
 
 [Estado do projeto](STATUS.md) · [BSD 3-Clause](LICENSE)

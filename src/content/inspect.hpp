@@ -19,4 +19,12 @@ struct Executable {
 // Throws std::runtime_error on unreadable, unsupported or inconsistent input.
 // This is structural identification, not authentication or a readiness check.
 Executable inspect(const std::filesystem::path& path);
+
+// Hash only the validated XBE extent, even for a disc. This identifies
+// executable bytes, not other disc assets, firmware or the host toolchain.
+struct Identity {
+    Executable executable;
+    std::string sha256;
+};
+Identity identify(const std::filesystem::path& path);
 } // namespace xbox::content

@@ -20,6 +20,10 @@ int main(int argc, char** argv) {
                 std::cout << "Library ready: games/ and bios/\n";
                 return 0;
             }
+            if (command == "identify") {
+                std::cout << xbox::content::identify(argv[2]).sha256 << '\n';
+                return 0;
+            }
             if (command == "inspect") {
                 const auto xbe = xbox::content::inspect(argv[2]);
                 const auto title = fs::path(xbe.title).u8string();
@@ -40,6 +44,6 @@ int main(int argc, char** argv) {
         }
     }
     std::cerr << "Usage: xbox-native init <library-directory>\n"
-                 "       xbox-native inspect <game-folder|executable|disc-image>\n";
+                 "       xbox-native inspect|identify <game-folder|executable|disc-image>\n";
     return 2;
 }
