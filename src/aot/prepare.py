@@ -12,7 +12,7 @@ import time
 
 from disc import component, modules, unpack
 from handoff import launch
-from discover import generate
+from discover import complete_frames, generate
 
 ROOT = Path(__file__).resolve().parent
 SDK_REV = "e71693bb389e604cefd2f39dc35cc18b1a8ff5c2"
@@ -198,6 +198,11 @@ def compile_xbe(args, sdk, work, bundle, name):
     stage("parse", *python, "tools.xbe_parser", "source.xbe", "--json", "metadata.json")
     stage("analyze", *python, "tools.disasm", "source.xbe", "--analysis-json", "metadata.json",
           "-o", "meta")
+    functions = work / "meta/functions.json"
+    rows = json.loads(functions.read_text(encoding="utf8"))
+    sections = json.loads((work / "metadata.json").read_text(encoding="utf8"))["sections"]
+    if complete_frames((work / "source.xbe").read_bytes(), sections, rows):
+        functions.write_text(json.dumps(rows, indent=2), encoding="utf8")
     stage("translate", *python, "tools.recomp", "source.xbe", "--disasm-dir", "meta",
           "-o", "lift", "--all", "--split", "80", "--gen-dir", "gen")
 

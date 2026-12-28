@@ -6,7 +6,7 @@ The system reader follows FATX cluster chains on the retail system partition of 
 
 ## Original dashboard on Windows x64
 
-The 4034, 4817 and 4920 dashboards reached their original menus with scripted USB input. The 5659 test still presented black frames. On 4817 the experimental D3D11 path reduced the median frame interval from 834 to 537 ms in a short headless capture with audio processing enabled. Both paths are below real time.
+The 4034, 4817, 4920 and 5659 dashboards reached their original menus with scripted USB input. A fresh 5659 preparation opened Music with an empty tray. Headless D3D11 captures still show incomplete frames and roughly 2–3 fps in the main menu. On 4817 the experimental D3D11 path reduced the median frame interval from 834 to 537 ms in a short headless capture with audio processing enabled. Both paths are below real time.
 
 A local XDVDFS disc handed off to a second XBE via quick reboot. Scripted USB input reached chapter selection and the opening 3D scene. A subsequent indirect branch into non-executable memory stopped the test. Dashboard-to-game launch, gameplay and return remain unverified. Audio underruns and intermittent failures in controller initialization remain.
 

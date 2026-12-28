@@ -1,4 +1,5 @@
 """Synthetic tests for the optional Windows host. No SDK, BIOS or game required."""
+import importlib.util
 import json
 from pathlib import Path
 import struct
@@ -36,6 +37,34 @@ def resolve(code, writable=True):
 
 
 class Preparation(unittest.TestCase):
+    @unittest.skipUnless(importlib.util.find_spec("capstone"), "optional AOT decoder")
+    def test_split_frame_recovery(self):
+        # The second byte of FLD ST(2) also decodes as RET imm16.
+        def recover(tail, middle=4, callers=(), executable=True):
+            code = bytes.fromhex("55 8b ec d9 c2 " + tail)
+            sections = [dict(executable=executable, virtual_addr="0x4000",
+                             raw_addr="0x2", raw_size=len(code))]
+            rows = [dict(start="0x4000", end="0x4005", size=5, has_prologue=True),
+                    dict(start=hex(0x4000 + middle), detection_method="call_target",
+                         called_by=callers),
+                    dict(start=hex(0x4000 + len(code)))]
+            count = discover.complete_frames(b"xx" + code, sections, rows)
+            self.assertEqual(rows[0]["size"], len(code) if count else 5)
+            self.assertEqual(int(rows[0]["end"], 0), 0x4000 + rows[0]["size"])
+            self.assertEqual(rows[1]["start"], hex(0x4000 + middle))
+            return count
+
+        body = "dd d8 74 01 90 c9 c2 0c 00"
+        self.assertEqual(recover(body), 1)
+        self.assertEqual(recover(body, middle=3), 0)
+        self.assertEqual(recover(body, callers=["0x5000"]), 0)
+        self.assertEqual(recover(body, executable=False), 0)
+        self.assertEqual(recover("dd d8 74 7f c9 c3"), 0)
+        self.assertEqual(recover("dd d8 c3 90 c9 c3"), 0)
+        self.assertEqual(recover("dd d8 c9 c2 0c"), 0)
+        self.assertEqual(recover("dd d8 e8 00 00 00 00 c9 c3"), 0)
+        self.assertEqual(recover("dd d8 e8 02 00 00 00 c9 c3"), 1)
+
     def test_existing_tools_require_no_setup(self):
         with patch.object(portable, "development_environment", return_value={"PATH": "system"}), \
                 patch.object(portable, "request_build_tools") as request, patch.dict("os.environ"):

@@ -81,6 +81,55 @@ def frame_counter(binary, sections, device):
     return next(iter(offsets), 0)
 
 
+def complete_frames(binary, sections, rows):
+    """Recover a split frame only when it decodes exactly up to the next entry."""
+    from capstone import Cs, CS_ARCH_X86, CS_MODE_32, CS_GRP_CALL, CS_GRP_JUMP, CS_GRP_RET
+    from capstone.x86 import X86_OP_IMM
+
+    cs = Cs(CS_ARCH_X86, CS_MODE_32)
+    cs.detail = True
+    known = {int(row["start"], 0) for row in rows}
+    changed = 0
+    for row, alias, following in zip(rows, rows[1:], rows[2:]):
+        # A speculative call target can land inside an instruction. Keep its
+        # independent dispatch entry, but don't let it cut off the outer frame.
+        if (not row["has_prologue"] or alias["detection_method"] != "call_target"
+                or alias["called_by"]):
+            continue
+        start, middle, limit = (int(r["start"], 0) for r in (row, alias, following))
+        end = int(row["end"], 0)
+        if not start < middle < end < limit <= start + 65536:
+            continue
+        for section in sections:
+            base = int(section["virtual_addr"], 0)
+            if section["executable"] and base <= start and limit <= base + section["raw_size"]:
+                offset = int(section["raw_addr"], 0) - base
+                break
+        else:
+            continue
+        code = binary[offset + start:offset + limit]
+        if not code.startswith((b"\x55\x8b\xec", b"\x55\x89\xe5")):
+            continue
+        ins = list(cs.disasm(code, start))
+        if (len(ins) < 4 or ins[-2].mnemonic != "leave" or ins[-1].mnemonic != "ret"
+                or ins[-1].address + ins[-1].size != limit
+                or not any(i.address < middle < i.address + i.size == end for i in ins)):
+            continue
+        # Require known callees and local branches to instruction boundaries.
+        targets = {i.address for i in ins[:-1]}
+        for i in ins[:-1]:
+            if i.group(CS_GRP_RET) or i.mnemonic in ("int3", "ud2", "jmp"):
+                break
+            if i.group(CS_GRP_CALL) or i.group(CS_GRP_JUMP):
+                valid = known if i.group(CS_GRP_CALL) else targets
+                if i.operands[0].type != X86_OP_IMM or i.operands[0].imm not in valid:
+                    break
+        else:
+            row.update(end=following["start"], size=limit - start, num_instructions=len(ins))
+            changed += 1
+    return changed
+
+
 def kernel_source(source):
     # Partition2\ names the root of the mounted system volume. Only the
     # bare device is a raw image. Preserve all other partition rules.

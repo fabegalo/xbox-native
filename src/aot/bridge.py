@@ -3,6 +3,26 @@ def bridge_source(source):
     # the supervisor resolves its path, against a verified media catalog.
     patches = [
         ("    if (handle == BRIDGE_CDROM_HANDLE) {", r"""
+    // IOCTL_CDROM_CHECK_VERIFY may also request the media change count.
+    if (handle == BRIDGE_CDROM_HANDLE && ioctl == 0x24800) {
+        ULONG tray, changes;
+        xbox_HalReadSMCTrayState(&tray, &changes);
+        NTSTATUS status = STATUS_SUCCESS;
+        ULONG written = 0;
+        if (tray != 0x60) status = (NTSTATUS)0xC0000013; /* no media */
+        else if (out_len) {
+            if (out_len < sizeof(changes)) status = (NTSTATUS)0xC0000023;
+            else if (!bridge_buf_ok(out_va, sizeof(changes), "IOCTL_CDROM_CHECK_VERIFY"))
+                status = (NTSTATUS)0xC0000005;
+            else {
+                BRIDGE_MEM32(out_va) = changes;
+                written = sizeof(changes);
+            }
+        }
+        bridge_write_iostatus(ios_va, status, written);
+        g_eax = status;
+        return;
+    }
     // IOCTL_CDROM_READ_TOC. A single XDVDFS data track has no audio
     // sessions. Return the actual lead-out in minutes, seconds and frames.
     if (handle == BRIDGE_CDROM_HANDLE && ioctl == 0x24000) {
