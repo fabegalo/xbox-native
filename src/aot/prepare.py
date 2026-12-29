@@ -1,6 +1,7 @@
 """Windows x64 developer entry point for trusted local XBEs and XDVDFS media."""
 import argparse
 import hashlib
+import importlib.metadata
 import json
 import os
 from pathlib import Path
@@ -17,6 +18,7 @@ from discover import complete_frames, generate
 
 ROOT = Path(__file__).resolve().parent
 SDK_REV = "1e143c6ed4807d5e596b3e23a3d610f2e2e12584"
+CAPSTONE_VERSION = "5.0.9"
 HOST = "xbox-aot.exe"
 CONTRACT = ("prepare.py", "disc.py", "bridge.py", "handoff.py", "discover.py", "host.c",
             "settings.c", "audio_mmio.py", "callbacks.py", "sample_grid.h", "CMakeLists.txt")
@@ -153,6 +155,18 @@ def observe(exe, session, log, seconds, source=None, name=None, *, page=None, ou
     return int(match[1], 16)
 
 
+def decoder_root():
+    import capstone
+    # The 5.0.9 Windows wheel still reports 5.0.7 in capstone.__version__.
+    # Match the distribution and its actual import to reject shadowed modules.
+    package = importlib.metadata.distribution("capstone")
+    module = Path(capstone.__file__).resolve()
+    if (package.version != CAPSTONE_VERSION
+            or package.locate_file("capstone/__init__.py").resolve() != module):
+        raise ValueError(f"capstone {CAPSTONE_VERSION} required")
+    return module.parents[1]
+
+
 def toolchain(sdk):
     def git(*args):
         return sp.check_output(["git", "-C", sdk, *args], text=True).strip()
@@ -165,11 +179,9 @@ def toolchain(sdk):
             raise ValueError("installed xboxrecomp sources changed")
     elif git("rev-parse", "HEAD") != SDK_REV or git("status", "--porcelain"):
         raise ValueError(f"use a clean xboxrecomp checkout at {SDK_REV}")
-    import capstone
-    if capstone.__version__ != "5.0.6":
-        raise ValueError("capstone 5.0.6 required")
+    decoder = decoder_root()
     sys.path.insert(0, str(sdk))
-    os.environ["PYTHONPATH"] = os.pathsep.join([str(sdk), str(Path(capstone.__file__).parents[1])])
+    os.environ["PYTHONPATH"] = os.pathsep.join([str(sdk), str(decoder)])
     os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
     os.environ["PYTHONUTF8"] = "1"
 
@@ -300,7 +312,7 @@ def prepare(args, setup=None):
         raise ValueError("compiler missing from the build cache")
     receipt = {"compiler_id": "Clang 23.1.7", "identity": identity, "observed": entries,
                "entry": image.name, "secondary": translated,
-               "capstone": "5.0.6", "python": sys.version,
+               "capstone": CAPSTONE_VERSION, "python": sys.version,
                "compiler": sha(Path(compiler[1])), "configuration": sha(cache)}
     (bundle / "receipt.json").write_text(json.dumps(receipt, indent=2))
     print(f"Prepared {bundle}. Check boot with the run command.")

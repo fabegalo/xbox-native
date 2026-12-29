@@ -9,14 +9,14 @@ function(fetch asset source digest)
 endfunction()
 fetch(python.zip "https://www.python.org/ftp/python/3.14.11/python-3.14.11-embed-amd64.zip"
       52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964)
-fetch(capstone.whl "https://files.pythonhosted.org/packages/da/72/ff7894c2fb5716d9a3ce9c27ba34b29d991a11d8442d2ef0fcdc5564ba7e/capstone-5.0.6-py3-none-win_amd64.whl"
-      761c3deae00b22ac697081cdae1383bb90659dd0d79387a09cf5bdbb22b17064)
+fetch(capstone.whl "https://files.pythonhosted.org/packages/50/e6/6f06fdb6a9ed32b2f7cd9c036b92d5324112c3ef7080f2c71efc367d40dd/capstone-5.0.9-py3-none-win_amd64.whl"
+      732cedbbb56d42e723f14d7af6387f1454194a820b4b96b56d1e53f865ef85d0)
 set(llvm "https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-23.1.7")
 fetch(LLVM.txt "${llvm}/llvm/LICENSE.TXT" 8d85c1057d742e597985c7d4e6320b015a9139385cff4cbae06ffc0ebe89afee)
 fetch(Clang.txt "${llvm}/clang/LICENSE.TXT" ebcd9bbf783a73d05c53ba4d586b8d5813dcdf3bbec50265860ccc885e606f47)
 fetch(Ninja.txt "https://raw.githubusercontent.com/ninja-build/ninja/v1.13.2/COPYING"
       eb7e9ab9690124c5c9f42bdc81383d886a3dede26345b6ed15bbad7caf81f7ea)
-fetch(Capstone.txt "https://raw.githubusercontent.com/capstone-engine/capstone/5.0.6/LICENSE.TXT"
+fetch(Capstone.txt "https://raw.githubusercontent.com/capstone-engine/capstone/5.0.9/LICENSE.TXT"
       65e9ed46a59976eda8f5bd1ea79a680dea38dd299c760bc9a8d87a764ef5029b)
 foreach(doc LLVM Clang Ninja Capstone)
     file(COPY "${cache}/${doc}.txt" DESTINATION "${bin}/tools/licenses")

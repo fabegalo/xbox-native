@@ -6,7 +6,7 @@ import struct
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src/aot"))
 import audio_mmio
@@ -325,6 +325,22 @@ class Preparation(unittest.TestCase):
         self.assertEqual(disc.modules("system.xbe", files, []), [])
         with self.assertRaises(ValueError):
             disc.modules("default.xbe", files, ["../next.xbe"])
+
+    def test_decoder_matches_installed_distribution(self):
+        root = Path(__file__).resolve().parent
+        module = Mock(__file__=str(root / "capstone/__init__.py"), __version__="5.0.7")
+        package = Mock(version=prepare.CAPSTONE_VERSION)
+        package.locate_file.side_effect = root.joinpath
+        with patch.dict(sys.modules, {"capstone": module}), \
+                patch("importlib.metadata.distribution", return_value=package):
+            self.assertEqual(prepare.decoder_root(), root)
+            package.version = "5.0.6"
+            with self.assertRaises(ValueError):
+                prepare.decoder_root()
+            package.version = prepare.CAPSTONE_VERSION
+            module.__file__ = str(root / "other/capstone/__init__.py")
+            with self.assertRaises(ValueError):
+                prepare.decoder_root()
 
     def test_environment(self):
         with patch.dict("os.environ", {"RECOMP_PAD_SCRIPT": "1:a", "RECOMP_FB_DUMP": "out"}):
