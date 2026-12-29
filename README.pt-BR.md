@@ -6,7 +6,14 @@
 
 Projeto de recompilação nativa offline para o **Xbox original**. O objetivo é iniciar os jogos pela dashboard original, preservar os saves e voltar à mesma sessão.
 
-O [runtime AOT experimental para Windows x64](STATUS.md) inicia a dashboard original. Os testes chegaram à gameplay de Half-Life 2, Mortal Kombat Shaolin Monks e Need for Speed Underground 2. A compatibilidade e o retorno à dashboard variam por jogo.
+<p align="center">
+  <img src="docs/assets/screenshots/half-life-2-train.png" alt="Half-Life 2 no trem para a Cidade 17" width="49%" />
+  <img src="docs/assets/screenshots/underground-2-race.png" alt="Corrida noturna em Need for Speed Underground 2" width="49%" />
+</p>
+
+*Half-Life 2 e Need for Speed Underground 2 no runtime AOT experimental, em 28 de dezembro de 2026.*
+
+O [runtime para Windows x64](STATUS.md) também inicia a dashboard original. Nos testes, foi possível jogar Mortal Kombat Shaolin Monks. A compatibilidade e o retorno à dashboard variam por jogo.
 
 [Baixar a prévia para Windows](https://github.com/fabegalo/xbox-native/releases) · [Guia de instalação](https://fabegalo.github.io/native-projects/pt-br/tutorials/#xbox-native)
 
