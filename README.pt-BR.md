@@ -6,9 +6,13 @@
 
 Projeto de recompilação nativa offline para o **Xbox original**. O objetivo é iniciar os jogos pela dashboard original, preservar os saves e voltar à mesma sessão.
 
-**Em desenvolvimento inicial.** O launcher desktop e a CLI identificam executáveis do Xbox. O [fluxo AOT experimental para Windows x64](STATUS.md) inicia a dashboard original a partir da mídia extraída. A abertura de jogos e o retorno ao menu seguem em desenvolvimento.
+O [runtime AOT experimental para Windows x64](STATUS.md) inicia a dashboard original. Os testes chegaram à gameplay de Half-Life 2, Mortal Kombat Shaolin Monks e Need for Speed Underground 2. A compatibilidade e o retorno à dashboard variam por jogo.
 
-## Criar a biblioteca
+[Baixar a prévia para Windows](https://github.com/fabegalo/xbox-native/releases) · [Guia de instalação](https://fabegalo.github.io/native-projects/pt-br/tutorials/#xbox-native)
+
+A prévia v0.9.0 abre uma janela de comandos. Extraia o ZIP completo, abra `xbox-native.exe` e digite `check`. O launcher gráfico descrito abaixo foi adicionado depois dessa prévia.
+
+## Compilar o projeto
 
 Use CMake 3.20 ou superior e um compilador C++20. No Linux, instale também o pacote de desenvolvimento do OpenSSL (libcrypto 1.1 ou superior). Na raiz do repositório, com um gerador de configuração única como o Ninja, execute
 
