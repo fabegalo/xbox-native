@@ -6,7 +6,7 @@
 
 An offline native recompilation project for the **original Xbox**. The goal is to start games from the original dashboard, preserve saves and return to the same session.
 
-**Early development.** The CLI identifies Xbox executables. An experimental [Windows x64 AOT workflow](STATUS.md) can boot the original dashboard from extracted media. Game launch and return are still in development.
+**Early development.** The desktop launcher and CLI identify Xbox executables. An experimental [Windows x64 AOT workflow](STATUS.md) can boot the original dashboard from extracted media. Game launch and return are still in development.
 
 ## Set up a library
 
@@ -33,5 +33,17 @@ Run `xbox-native inspect <path>` on an XBE, an extracted folder containing `defa
 Use `xbox-native identify <path>` to get the SHA-256 of the executable alone. The same XBE has the same identity in a folder or on a disc. Assets and system files are separate inputs.
 
 Use `xbox-native dashboard <disk.qcow2>` to inspect `C:\xboxdash.xbe` on a standalone QCOW2 v3 Xbox disk without mounting it. The filename alone does not establish that the original Microsoft dashboard is present.
+
+## Desktop launcher
+
+On Windows x64, **xbox-launcher.exe** keeps a library of your discs, extracted games and dashboards, prepares them and starts their sessions. It is included in packages built from this revision on.
+
+- **Prepare** copies the media, translates its code and compiles it. It also runs each executable muted and without a window for a few seconds to discover code. Leave free space for a full copy of the disc.
+- **Play** starts the prepared session. Under **System**, the original dashboard is prepared and started the same way.
+- Preparing again keeps the saves. Library, sessions and saves stay in the `.local` folder; originals are only read.
+
+Being identified or prepared does not mean that a game is playable. The first preparation offers Microsoft's installer when the Visual Studio 2022 C++ tools are missing.
+
+To build it, install the pinned Qt 6 kit with `python .github/release/qt.py kit` (needs 7-Zip on `PATH`) and pass the printed path as `CMAKE_PREFIX_PATH`. `-DXBOX_LAUNCHER=ON` requires the launcher and `OFF` skips it; by default it builds when CMake finds Qt 6.5 or newer. In a checkout, install the `win-amd64` build into `.local/install` to add the preparation tools.
 
 [Development status](STATUS.md) · [BSD 3-Clause](LICENSE)

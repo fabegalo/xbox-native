@@ -16,7 +16,9 @@ version = os.environ["PROJECT_VERSION"]
 archive = out / f"{project}-{version}-windows-x64.zip"
 sdk = "tools/xboxrecomp-1e143c6ed4807d5e596b3e23a3d610f2e2e12584"
 required = ["LICENSE", "README.md", "README.pt-BR.md", "msvcp140.dll", "vcruntime140.dll",
-            project + ".exe", "python/python.exe", "python/LICENSE.txt", "python/python314.zip", "aot/portable.py",
+            project + ".exe", "xbox-launcher.exe", "Qt6Core.dll", "Qt6Quick.dll", "Qt6QuickControls2.dll", "Qt6Svg.dll",
+            "platforms/qwindows.dll", "platforms/qoffscreen.dll", "tools/licenses/Qt/SOURCES.txt",
+            "tools/licenses/Qt/qtbase/LGPL-3.0-only.txt", "python/python.exe", "python/LICENSE.txt", "python/python314.zip", "aot/portable.py",
             "tools/ninja.exe", "tools/llvm/bin/clang-cl.exe", "tools/cmake/bin/cmake.exe",
             "tools/licenses/Clang.txt", "tools/licenses/LLVM.txt", "tools/licenses/Ninja.txt",
             "tools/licenses/Capstone.txt", f"{sdk}/NOTICE", f"{sdk}/LICENSE"]
@@ -73,6 +75,13 @@ with tempfile.TemporaryDirectory(prefix="Native clean ") as new:
 
     assert invoke(project + ".exe", "--version").strip() == version
     assert "Native AOT tools ready" in invoke(project + ".exe", "check")
+    # The interface, its Qt runtime and the tools beside it, without a display.
+    env["XBOX_LAUNCHER_HOME"] = str(Path(new) / "launcher")
+    launcher = sp.run([dest / "xbox-launcher.exe", "--self-test"], cwd=new, timeout=180, stdout=sp.PIPE, stderr=sp.STDOUT,
+                      env=dict(env, QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software",
+                               QT_QPA_FONTDIR=os.path.join(os.environ["SystemRoot"], "Fonts")))
+    if launcher.returncode or b"self-test: ok" not in launcher.stdout:
+        raise RuntimeError(("xbox-launcher", launcher.returncode, launcher.stdout[-2000:]))
     # Exercise the shipped modules and decoder outside the source checkout.
     contracts = Path(new) / "aot.py"
     contracts.write_bytes(Path("tests/aot.py").read_bytes())

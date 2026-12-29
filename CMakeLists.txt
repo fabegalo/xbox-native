@@ -35,6 +35,14 @@ install(TARGETS xbox-native RUNTIME DESTINATION bin)
 install(FILES LICENSE DESTINATION share/xbox-native)
 
 include(CTest)
+
+# Desktop launcher (Qt 6): a front end that runs this CLI and links none of its code.
+set(XBOX_LAUNCHER AUTO CACHE STRING "Desktop launcher: AUTO (when Qt 6.5+ is found), ON (require Qt) or OFF")
+set_property(CACHE XBOX_LAUNCHER PROPERTY STRINGS AUTO ON OFF)
+if(NOT XBOX_LAUNCHER STREQUAL "OFF")
+    add_subdirectory(launcher)
+endif()
+
 if(BUILD_TESTING)
     find_package(Python3 3.12 QUIET COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)

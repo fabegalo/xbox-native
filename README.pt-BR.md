@@ -6,7 +6,7 @@
 
 Projeto de recompilação nativa offline para o **Xbox original**. O objetivo é iniciar os jogos pela dashboard original, preservar os saves e voltar à mesma sessão.
 
-**Em desenvolvimento inicial.** A ferramenta de linha de comando identifica executáveis do Xbox. O [fluxo AOT experimental para Windows x64](STATUS.md) inicia a dashboard original a partir da mídia extraída. A abertura de jogos e o retorno ao menu seguem em desenvolvimento.
+**Em desenvolvimento inicial.** O launcher desktop e a CLI identificam executáveis do Xbox. O [fluxo AOT experimental para Windows x64](STATUS.md) inicia a dashboard original a partir da mídia extraída. A abertura de jogos e o retorno ao menu seguem em desenvolvimento.
 
 ## Criar a biblioteca
 
@@ -33,5 +33,17 @@ Use `xbox-native inspect <caminho>` com um XBE, uma pasta com `default.xbe` ou u
 Use `xbox-native identify <caminho>` para calcular o SHA-256 do executável. O mesmo XBE tem a mesma identidade na pasta ou no disco. Os demais arquivos do jogo e do sistema são entradas separadas.
 
 Use `xbox-native dashboard <disco.qcow2>` para identificar `C:\xboxdash.xbe` em um HD independente QCOW2 v3 sem montá-lo. O nome do arquivo por si só não confirma a presença da dashboard original da Microsoft.
+
+## Launcher desktop
+
+No Windows x64, o **xbox-launcher.exe** mantém uma biblioteca dos seus discos, jogos extraídos e dashboards, prepara cada um e inicia as sessões. Ele acompanha os pacotes gerados a partir desta revisão.
+
+- **Preparar** copia a mídia, traduz o código e o compila. Também executa cada executável sem som e sem janela por alguns segundos para descobrir código. Deixe espaço livre para uma cópia completa do disco.
+- **Jogar** inicia a sessão preparada. Em **Sistema**, a dashboard original é preparada e iniciada da mesma forma.
+- Preparar de novo mantém os saves. Biblioteca, sessões e saves ficam na pasta `.local`; os originais são apenas lidos.
+
+Estar identificado ou preparado não significa que o jogo seja jogável. A primeira preparação oferece o instalador da Microsoft quando faltam as ferramentas C++ do Visual Studio 2022.
+
+Para compilar, instale o kit Qt 6 fixado com `python .github/release/qt.py kit` (exige o 7-Zip no `PATH`) e passe o caminho impresso em `CMAKE_PREFIX_PATH`. `-DXBOX_LAUNCHER=ON` exige o launcher e `OFF` o ignora; por padrão, ele é compilado quando o CMake encontra o Qt 6.5 ou superior. Em um checkout, instale a build `win-amd64` em `.local/install` para ter as ferramentas de preparação.
 
 [Estado do projeto](STATUS.md) · [BSD 3-Clause](LICENSE)
