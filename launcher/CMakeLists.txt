@@ -1,6 +1,6 @@
 # Desktop launcher: Qt 6 Quick (LGPL-3.0 modules, linked dynamically). A management front
 # end that runs the xbox-native CLI; it links no content or AOT code.
-set(LAUNCHER_QT_COMPONENTS Core Gui Qml Quick QuickControls2 Svg)
+set(LAUNCHER_QT_COMPONENTS Core Gui Network Qml Quick QuickControls2 Svg)
 if(XBOX_LAUNCHER STREQUAL "ON")
     find_package(Qt6 6.5 REQUIRED COMPONENTS ${LAUNCHER_QT_COMPONENTS})
 else()
@@ -18,6 +18,7 @@ qt_add_executable(xbox-launcher WIN32 MACOSX_BUNDLE
     src/launcher.cpp src/launcher.hpp
     src/console.cpp src/console.hpp
     src/content.cpp src/content.hpp
+    src/cover_cache.cpp src/cover_cache.hpp
     src/sessions.cpp src/sessions.hpp
     src/toolchain.cpp src/toolchain.hpp
     src/process.cpp src/process.hpp
@@ -36,7 +37,7 @@ set_target_properties(xbox-launcher PROPERTIES
 target_compile_features(xbox-launcher PRIVATE cxx_std_20)
 target_compile_definitions(xbox-launcher PRIVATE NOMINMAX
     LAUNCHER_VERSION="${NATIVE_VERSION}" LAUNCHER_PROJECT_ROOT="${PROJECT_SOURCE_DIR}")
-target_link_libraries(xbox-launcher PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Svg)
+target_link_libraries(xbox-launcher PRIVATE Qt6::Core Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Svg)
 if(MSVC)
     target_compile_options(xbox-launcher PRIVATE /utf-8 /Zc:__cplusplus /permissive-)
 endif()
@@ -89,6 +90,12 @@ endif()
 if(NOT BUILD_TESTING)
     return()
 endif()
+add_executable(launcher-covers-test tests/cover_cache.cpp src/cover_cache.cpp src/cover_cache.hpp)
+set_target_properties(launcher-covers-test PROPERTIES AUTOMOC ON)
+target_include_directories(launcher-covers-test PRIVATE src)
+target_compile_features(launcher-covers-test PRIVATE cxx_std_20)
+target_link_libraries(launcher-covers-test PRIVATE Qt6::Core Qt6::Gui Qt6::Network)
+add_test(NAME launcher.covers COMMAND launcher-covers-test)
 add_executable(launcher-sessions-test tests/sessions.cpp src/sessions.cpp)
 target_include_directories(launcher-sessions-test PRIVATE src)
 target_compile_features(launcher-sessions-test PRIVATE cxx_std_20)
@@ -114,7 +121,7 @@ set_tests_properties(launcher.ui-import PROPERTIES FIXTURES_REQUIRED launcher_co
 set_tests_properties(launcher.ui-restore PROPERTIES FIXTURES_REQUIRED "launcher_content;launcher_library"
     PASS_REGULAR_EXPRESSION "automation: loaded 5 entries.*automation: passed" FAIL_REGULAR_EXPRESSION "automation: FAIL")
 set_tests_properties(launcher.self-test PROPERTIES PASS_REGULAR_EXPRESSION "self-test: ok")
-set(tests launcher.sessions launcher.ui-import launcher.ui-restore launcher.self-test)
+set(tests launcher.covers launcher.sessions launcher.ui-import launcher.ui-restore launcher.self-test)
 set(environment "QT_QPA_PLATFORM=offscreen" "QT_QUICK_BACKEND=software" "XBOX_LAUNCHER_HOME=${test_dir}/home"
     "XBOX_LAUNCHER_CLI=$<TARGET_FILE:xbox-native>")
 if(WIN32)

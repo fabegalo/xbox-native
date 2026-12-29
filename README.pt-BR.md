@@ -38,6 +38,7 @@ Use `xbox-native dashboard <disco.qcow2>` para identificar `C:\xboxdash.xbe` em 
 
 No Windows x64, o **xbox-launcher.exe** mantém uma biblioteca dos seus discos, jogos extraídos e dashboards, prepara cada um e inicia as sessões. Ele acompanha os pacotes gerados a partir desta revisão.
 
+- O launcher busca as capas pelo ID do jogo no [MobCat](https://mobcat.zip/XboxIDs/CoverFlow.php) e as guarda para uso offline. Você pode desativar os downloads em **Configurações**. Uma imagem com o mesmo nome do disco ou da pasta extraída, ao lado dele ou na subpasta `covers/`, tem prioridade.
 - **Preparar** copia a mídia, traduz o código e o compila. Também executa cada executável sem som e sem janela por alguns segundos para descobrir código. Deixe espaço livre para uma cópia completa do disco.
 - **Jogar** inicia a sessão preparada. Em **Sistema**, a dashboard original é preparada e iniciada da mesma forma.
 - Preparar de novo mantém os saves. Biblioteca, sessões e saves ficam na pasta `.local`; os originais são apenas lidos.

@@ -38,6 +38,7 @@ Use `xbox-native dashboard <disk.qcow2>` to inspect `C:\xboxdash.xbe` on a stand
 
 On Windows x64, **xbox-launcher.exe** keeps a library of your discs, extracted games and dashboards, prepares them and starts their sessions. It is included in packages built from this revision on.
 
+- Covers are fetched by game ID from [MobCat](https://mobcat.zip/XboxIDs/CoverFlow.php) and cached offline. Turn downloads off in **Settings**. A matching image beside the disc or extracted folder, or in a nearby `covers/` folder, takes priority.
 - **Prepare** copies the media, translates its code and compiles it. It also runs each executable muted and without a window for a few seconds to discover code. Leave free space for a full copy of the disc.
 - **Play** starts the prepared session. Under **System**, the original dashboard is prepared and started the same way.
 - Preparing again keeps the saves. Library, sessions and saves stay in the `.local` folder; originals are only read.

@@ -17,6 +17,7 @@ archive = out / f"{project}-{version}-windows-x64.zip"
 sdk = "tools/xboxrecomp-1e143c6ed4807d5e596b3e23a3d610f2e2e12584"
 required = ["LICENSE", "README.md", "README.pt-BR.md", "msvcp140.dll", "vcruntime140.dll",
             project + ".exe", "xbox-launcher.exe", "Qt6Core.dll", "Qt6Quick.dll", "Qt6QuickControls2.dll", "Qt6Svg.dll",
+            "Qt6Network.dll", "tls/qschannelbackend.dll", "imageformats/qjpeg.dll",
             "platforms/qwindows.dll", "platforms/qoffscreen.dll", "tools/licenses/Qt/SOURCES.txt",
             "tools/licenses/Qt/qtbase/LGPL-3.0-only.txt", "python/python.exe", "python/LICENSE.txt", "python/python314.zip", "aot/portable.py",
             "tools/ninja.exe", "tools/llvm/bin/clang-cl.exe", "tools/cmake/bin/cmake.exe",

@@ -3,6 +3,7 @@
 // references (originals are never copied or modified), identifies files with the
 // project's own CLI and runs one CLI job at a time: offline preparation or a native
 // session. It never decodes, translates or executes guest code itself.
+#include "cover_cache.hpp"
 #include "entry_model.hpp"
 #include "log_model.hpp"
 #include "sessions.hpp"
@@ -15,6 +16,7 @@
 #include <QPointer>
 #include <QProcess>
 #include <QSet>
+#include <QThread>
 #include <QThreadPool>
 #include <QTimer>
 #include <QUrl>
@@ -80,6 +82,8 @@ class Launcher : public QObject {
     Q_PROPERTY(QString libraryView READ libraryView WRITE setLibraryView NOTIFY settingsChanged)
     Q_PROPERTY(QString librarySort READ librarySort WRITE setLibrarySort NOTIFY settingsChanged)
     Q_PROPERTY(bool reduceMotion READ reduceMotion WRITE setReduceMotion NOTIFY settingsChanged)
+    Q_PROPERTY(bool downloadCovers READ downloadCovers WRITE setDownloadCovers NOTIFY settingsChanged)
+    Q_PROPERTY(int coverCount READ coverCount NOTIFY activityChanged)
     Q_PROPERTY(bool scanOnStart READ scanOnStart WRITE setScanOnStart NOTIFY settingsChanged)
     Q_PROPERTY(int probeSeconds READ probeSeconds WRITE setProbeSeconds NOTIFY settingsChanged)
     Q_PROPERTY(QString trayDisc READ trayDisc WRITE setTrayDisc NOTIFY settingsChanged)
@@ -111,7 +115,7 @@ public:
     QString monoFamily() const;
     bool loaded() const { return loaded_; }
     int revision() const { return revision_; }
-    int pendingTasks() const { return scans_ + probeCount() + (toolchain_checking_ ? 1 : 0); }
+    int pendingTasks() const { return scans_ + coverCount() + probeCount() + (toolchain_checking_ ? 1 : 0); }
     int probeCount() const { return static_cast<int>(probe_pending_.size()); }
     int scanCount() const { return scans_; }
     int gameCount() const;
@@ -146,6 +150,9 @@ public:
     void setLibrarySort(const QString& value);
     bool reduceMotion() const;
     void setReduceMotion(bool value);
+    bool downloadCovers() const;
+    void setDownloadCovers(bool enabled);
+    int coverCount() const { return static_cast<int>(cover_requests_.size()); }
     bool scanOnStart() const;
     void setScanOnStart(bool value);
     // Length of each discovery probe that preparation runs, in seconds (5 to 60).
@@ -210,6 +217,7 @@ private:
     void pump_probes();
     void apply_record(const QString& path, const QJsonObject& record);
     void refresh_files();
+    void queue_cover(const Entry& entry);
     void refresh_prepared(const QString& id = {});
     bool start_job(const QString& id, const QString& mode, bool then_play = false);
     void finish_job(const QString& result, const QString& message);
@@ -230,6 +238,9 @@ private:
     std::unique_ptr<EntryFilterModel> recent_;
     std::unique_ptr<EntryFilterModel> firmware_;
     QThreadPool pool_;
+    QThread cover_thread_;
+    CoverCache* covers_{};
+    QHash<QString, QSet<QString>> cover_requests_; // catalogue key -> interested library rows
     QTimer save_timer_;
     bool loaded_{};
     bool readonly_{};

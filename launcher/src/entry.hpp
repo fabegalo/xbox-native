@@ -23,7 +23,7 @@ struct Entry {
     QString reasonArg;
     QString error;
     QString sha256;
-    QString cover;       // local artwork next to the file, if any
+    QString cover;       // local artwork or a cached front cover
     QStringList badges;
     QVariantList details;
     bool favorite{};

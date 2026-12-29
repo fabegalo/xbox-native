@@ -41,6 +41,8 @@ def xdvdfs(executable):
 if __name__ == '__main__':
     root = Path(sys.argv[1])
     shutil.rmtree(root, ignore_errors=True)
+    (root / 'data').mkdir(parents=True)
+    (root / 'data/settings.json').write_text('{"schema":1,"downloadCovers":false}', encoding='utf8')
     games, bios = root / 'content/games', root / 'content/bios'
     dashboard = bios / 'dashboards/1.0-test/C'
     extracted = games / 'Launcher Folder (Japan)'

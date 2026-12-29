@@ -78,6 +78,8 @@ Launcher::Launcher(QString root, QString data_dir, QObject* parent)
 
 Launcher::~Launcher() {
     *closing_ = true;
+    cover_thread_.quit();
+    cover_thread_.wait();
     pool_.waitForDone();
 }
 
@@ -88,6 +90,25 @@ QString Launcher::data_file(const QString& name) const { return QDir(data_dir_).
 void Launcher::initialize() {
     QDir().mkpath(data_dir_);
     settings_ = read_json(data_file(QStringLiteral("settings.json")));
+    covers_ = new CoverCache(data_file(QStringLiteral("cache/xbox-covers")));
+    covers_->setEnabled(downloadCovers());
+    covers_->moveToThread(&cover_thread_);
+    connect(&cover_thread_, &QThread::finished, covers_, &QObject::deleteLater);
+    connect(covers_, &CoverCache::finished, this, [this](const QString& key, const QString& url) {
+        const auto ids = cover_requests_.take(key);
+        emit activityChanged();
+        if (url.isEmpty()) return;
+        for (const auto& id : ids) {
+            const auto* row = model_.find(id);
+            if (!row || CoverCache::key(*row) != key) continue;
+            Entry entry = *row;
+            entry.cover = find_cover(entry.path);
+            if (entry.cover.isEmpty()) entry.cover = url;
+            model_.upsert(entry);
+            changed();
+        }
+    });
+    cover_thread_.start();
     const auto library = read_json(data_file(QStringLiteral("library.json")), &readonly_);
     QVector<Entry> entries;
     QSet<QString> seen;
@@ -263,6 +284,18 @@ void Launcher::add_files(const QStringList& files, const QStringList& rejected, 
     queue_probe(queue);
 }
 
+void Launcher::queue_cover(const Entry& entry) {
+    if (!entry.cover.isEmpty()) return;
+    const auto key = CoverCache::key(entry);
+    if (key.isEmpty()) return;
+    auto& ids = cover_requests_[key];
+    const bool first = ids.isEmpty();
+    ids.insert(entry.id);
+    if (!first) return;
+    QMetaObject::invokeMethod(covers_, [cache = covers_, key] { cache->request(key); });
+    emit activityChanged();
+}
+
 // Files that vanished become "missing"; changed ones are identified again.
 void Launcher::refresh_files() {
     QStringList queue;
@@ -283,6 +316,7 @@ void Launcher::refresh_files() {
         if (e.status == QLatin1String("pending") || e.status == QLatin1String("missing") || e.size != info.size() ||
             e.modified != info.lastModified().toMSecsSinceEpoch())
             queue << e.id;
+        else queue_cover(e);
     }
     changed();
     queue_probe(queue);
@@ -341,6 +375,7 @@ void Launcher::apply_record(const QString& path, const QJsonObject& record) {
         emit notify(QStringLiteral("warning"), QStringLiteral("%1 was not recognized"), e.error, info.fileName());
     } else {
         model_.upsert(e);
+        queue_cover(e);
         refresh_prepared(id);
     }
     changed();
@@ -797,6 +832,17 @@ void Launcher::setReduceMotion(bool v) {
     settings_.insert(QStringLiteral("reduceMotion"), v);
     save_settings();
     emit settingsChanged();
+}
+bool Launcher::downloadCovers() const {
+    return settings_.value(QStringLiteral("downloadCovers")).toBool(true);
+}
+void Launcher::setDownloadCovers(bool enabled) {
+    if (enabled == downloadCovers()) return;
+    settings_.insert(QStringLiteral("downloadCovers"), enabled);
+    save_settings();
+    emit settingsChanged();
+    QMetaObject::invokeMethod(covers_, [cache = covers_, enabled] { cache->setEnabled(enabled); });
+    if (enabled) for (const auto& entry : model_.entries()) queue_cover(entry);
 }
 bool Launcher::scanOnStart() const { return settings_.value(QStringLiteral("scanOnStart")).toBool(true); }
 void Launcher::setScanOnStart(bool v) {

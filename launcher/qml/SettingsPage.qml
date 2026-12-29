@@ -126,6 +126,13 @@ Flickable {
                     iconName: "refresh"
                     AppSwitch { checked: Launcher.scanOnStart; onToggled: Launcher.scanOnStart = checked }
                 }
+                SettingRow {
+                    Layout.fillWidth: true
+                    title: qsTr("Download game covers")
+                    description: qsTr("Look up game IDs on MobCat and download covers from GitHub. Local artwork takes priority.")
+                    iconName: "download"
+                    AppSwitch { checked: Launcher.downloadCovers; onToggled: Launcher.downloadCovers = checked }
+                }
             }
         }
 

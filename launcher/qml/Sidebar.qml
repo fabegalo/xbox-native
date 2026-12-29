@@ -106,6 +106,7 @@ Rectangle {
                     width: sidebar.width - 80
                     text: Launcher.scanCount > 0 ? qsTr("Scanning folders…")
                         : Launcher.probeCount > 0 ? qsTr("Identifying %1 file(s)…").arg(Launcher.probeCount)
+                        : Launcher.coverCount > 0 ? qsTr("Loading covers…")
                         : qsTr("Checking tools…")
                     color: Theme.textMuted
                     elide: Text.ElideRight
