@@ -106,6 +106,28 @@ Rectangle {
                 reason: Theme.tr(Launcher.actions(Launcher.jobEntryId).reason)
                 onClicked: Launcher.prepare(Launcher.jobEntryId)
             }
+            Icon { visible: Launcher.jobHasDrive; name: "disc"; size: 18; color: Theme.textMuted }
+            AppComboBox {
+                visible: Launcher.jobHasDrive
+                enabled: !Launcher.jobDriveBusy
+                implicitWidth: 230
+                textRole: "label"
+                valueRole: "key"
+                model: [{ key: "", label: Launcher.trayDiscs.length > 0 ? qsTr("Insert a disc") : qsTr("No prepared disc") }].concat(Launcher.trayDiscs)
+                // Follows the drive, also after a refused disc.
+                currentIndex: Math.max(0, model.findIndex(d => d.key === Launcher.jobDisc))
+                Accessible.name: qsTr("Disc in the drive")
+                onActivated: Launcher.changeDisc(currentValue)
+            }
+            AppButton {
+                visible: Launcher.jobHasDrive
+                compact: true
+                iconName: "eject"
+                text: qsTr("Eject")
+                available: Launcher.jobDisc.length > 0 && !Launcher.jobDriveBusy
+                tooltip: qsTr("Opens the drive. A game running from the disc closes and the dashboard returns.")
+                onClicked: Launcher.changeDisc("")
+            }
             AppButton {
                 visible: dock.running
                 compact: true

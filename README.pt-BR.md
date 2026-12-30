@@ -52,6 +52,8 @@ No Windows x64, o **xbox-launcher.exe** mantém uma biblioteca dos seus discos, 
 - O launcher busca as capas pelo ID do jogo no [MobCat](https://mobcat.zip/XboxIDs/CoverFlow.php) e as guarda para uso offline. Você pode desativar os downloads em **Configurações**. Uma imagem com o mesmo nome do disco ou da pasta extraída, ao lado dele ou na subpasta `covers/`, tem prioridade.
 - **Preparar** copia a mídia, traduz o código e o compila. Também executa cada executável sem som e sem janela por alguns segundos para descobrir código. Deixe espaço livre para uma cópia completa do disco.
 - **Jogar** inicia a sessão preparada. Em **Sistema**, a dashboard original é preparada e iniciada da mesma forma.
+- Com uma dashboard aberta, escolha um jogo preparado na barra inferior para inserir o disco. A dashboard inicia o jogo, e **Ejetar** volta para ela. **Disco ao iniciar**, em **Sistema**, começa com o disco já na unidade.
+- Use um controle compatível com Xbox ou o teclado: setas para o direcional, **Z** e **X** para A e B, **C** e **V** para X e Y, **Enter** para Start, **Backspace** para Back, **WASD** e **IJKL** para os analógicos, **1** e **3** para os gatilhos, **Q** e **E** para White e Black.
 - Preparar de novo mantém os saves. Biblioteca, sessões e saves ficam na pasta `.local`; os originais são apenas lidos.
 
 Estar identificado ou preparado não significa que o jogo seja jogável. A primeira preparação oferece o instalador da Microsoft quando faltam as ferramentas C++ do Visual Studio 2022.

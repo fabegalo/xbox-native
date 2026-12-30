@@ -52,6 +52,8 @@ On Windows x64, **xbox-launcher.exe** keeps a library of your discs, extracted g
 - Covers are fetched by game ID from [MobCat](https://mobcat.zip/XboxIDs/CoverFlow.php) and cached offline. Turn downloads off in **Settings**. A matching image beside the disc or extracted folder, or in a nearby `covers/` folder, takes priority.
 - **Prepare** copies the media, translates its code and compiles it. It also runs each executable muted and without a window for a few seconds to discover code. Leave free space for a full copy of the disc.
 - **Play** starts the prepared session. Under **System**, the original dashboard is prepared and started the same way.
+- While a dashboard runs, choose a prepared game in the bottom bar to insert its disc. The dashboard starts it, and **Eject** returns to the dashboard. **Disc at startup** under **System** starts with a disc already in the drive.
+- Use an Xbox-compatible controller or the keyboard: arrows for the D-pad, **Z** and **X** for A and B, **C** and **V** for X and Y, **Enter** for Start, **Backspace** for Back, **WASD** and **IJKL** for the sticks, **1** and **3** for the triggers, **Q** and **E** for White and Black.
 - Preparing again keeps the saves. Library, sessions and saves stay in the `.local` folder; originals are only read.
 
 Being identified or prepared does not mean that a game is playable. The first preparation offers Microsoft's installer when the Visual Studio 2022 C++ tools are missing.

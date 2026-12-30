@@ -2,7 +2,7 @@
 import json
 import re
 
-from bridge import bridge_source, mount_source
+from bridge import bridge_source, link_source, mount_source
 from callbacks import recover
 
 # Match the subtraction and wraparound comparisons in the D3D fence wait
@@ -172,6 +172,35 @@ def sample_source(source):
     return source
 
 
+def video_source(backend, bridge):
+    # The SDK shows the hardware video overlay only in its GDI window, behind
+    # a register trap this host does not install. See video_overlay.h.
+    edits = [
+        ("static void present_blit(RenderTarget *rt, int filter, unsigned overscan, int internal)\n{",
+         "static void native_video_place(const RenderTarget *rt, struct nv2a_rect r,\n"
+         "                               struct nv2a_crop c, UINT cw, UINT ch);\n"
+         "static void present_blit(RenderTarget *rt, int filter, unsigned overscan, int internal)\n{"),
+        ("#ifdef XBOXRECOMP_ENHANCE\n    s_ovl_place = r;\n#endif\n",
+         "    native_video_place(rt, r, c, cw, ch);\n"),
+        ("static void d3d11_flip(uint32_t surface_offset, uint32_t pitch)\n{",
+         '#include "video_overlay.h"\n\n'
+         "static void d3d11_flip(uint32_t surface_offset, uint32_t pitch)\n{"),
+        # Its geometry is the scaling blit's, never that of the raw copies.
+        ("int blit = !stock && (eo->overscan", "int blit = native_video_shown() || !stock && (eo->overscan"),
+        ("    s_presents++;\n    dump_frame();", "    s_presents++;\n    native_video_flip();\n    dump_frame();"),
+        ("static void d3d11_on_poll(void)\n{", "static void d3d11_on_poll(void)\n{\n    native_video_idle();"),
+    ]
+    for anchor, replacement in edits:
+        if backend.count(anchor) != 1:
+            raise ValueError("unexpected SDK presentation")
+        backend = backend.replace(anchor, replacement)
+    clock = "    InterlockedIncrement(&g_vblank_total);\n"
+    if bridge.count(clock) != 1:
+        raise ValueError("unexpected SDK vblank clock")
+    return backend, bridge.replace(clock, "    extern void native_video_vblank(void);\n"
+                                          "    native_video_vblank();\n" + clock)
+
+
 def strict_stubs(source):
     result = re.sub(
         r"void (\w+)\(void\) \{ RECOMP_STUB_HIT\((0x[\dA-Fa-f]+u)\); .*?\}",
@@ -186,6 +215,24 @@ def write_if_changed(path, text):
         path.write_text(text, encoding="utf8", newline="\n")
 
 
+def memory_source(memory):
+    edits = [
+        # Concurrent streams can each own a worker. Keep the defensive limit
+        # and allocate on demand from the same bounded guest heap.
+        ("#define XBOX_MAX_THREAD_STACKS  32", "#define XBOX_MAX_THREAD_STACKS  64"),
+        # A title far ahead of the GPU sleeps until a software method wakes it.
+        # The SDK delivers method 5, the number of later XDKs. Direct3D 3948
+        # and older push 0x310 instead, to a handler with the same protocol.
+        ("!nv2a_gr_notify_wanted(param, g_gr_notify_mask)",
+         "(param != 0x310u && !nv2a_gr_notify_wanted(param, g_gr_notify_mask))"),
+    ]
+    for anchor, replacement in edits:
+        if memory.count(anchor) != 1:
+            raise ValueError("unexpected SDK memory layout")
+        memory = memory.replace(anchor, replacement)
+    return memory
+
+
 def generate(work, sdk, entries):
     image = work / "source.xbe"
     binary = image.read_bytes()
@@ -198,17 +245,13 @@ def generate(work, sdk, entries):
         f"#define {k} {v}u\n" for k, v in zip(names, values)))
     source = (sdk / "src/kernel/kernel_path.c").read_text(encoding="utf8")
 
-    # Concurrent streams can each own a worker. Keep the defensive limit
-    # and allocate on demand from the same bounded guest heap.
     memory = (sdk / "src/kernel/xbox_memory_layout.c").read_text(encoding="utf8")
-    limit = "#define XBOX_MAX_THREAD_STACKS  32"
-    if memory.count(limit) != 1:
-        raise ValueError("unknown SDK stack allocator")
-    write_if_changed(work / "xbox_memory_layout.c", memory.replace(
-        limit, "#define XBOX_MAX_THREAD_STACKS  64"))
+    write_if_changed(work / "xbox_memory_layout.c", memory_source(memory))
     hal = (sdk / "src/kernel/kernel_hal.c").read_text(encoding="utf8")
     path, hal = mount_source(kernel_source(source), hal)
     write_if_changed(work / "kernel_path.c", path)
+    links = (sdk / "src/kernel/kernel_io.c").read_text(encoding="utf8")
+    write_if_changed(work / "kernel_io.c", link_source(links))
     gate = "int xbox_IrqlBlocksInterrupts(void)\n{"
     if hal.count(gate) != 1:
         raise ValueError("unexpected SDK interrupt gate")
@@ -216,11 +259,12 @@ def generate(work, sdk, entries):
     extern volatile LONG xbox_native_masked_threads;
     if (InterlockedCompareExchange(&xbox_native_masked_threads, 0, 0)) return 1;"""))
     bridge = (sdk / "src/kernel/kernel_bridge.c").read_text(encoding="utf8")
-    write_if_changed(work / "kernel_bridge.c", bridge_source(bridge))
     window = (sdk / "src/d3d/d3d11_host_win32.c").read_text(encoding="utf8")
     write_if_changed(work / "d3d11_host_win32.c", window_source(window))
     backend = (sdk / "src/d3d/nv2a_pb_d3d11.c").read_text(encoding="utf8")
-    write_if_changed(work / "nv2a_pb_d3d11.c", sample_source(backend))
+    backend, bridge = video_source(sample_source(backend), bridge_source(bridge))
+    write_if_changed(work / "nv2a_pb_d3d11.c", backend)
+    write_if_changed(work / "kernel_bridge.c", bridge)
     missing = work / "gen/recomp_stubs_unresolved.c"
     stubs = strict_stubs(missing.read_text(encoding="utf8")) if missing.exists() else ""
     observed = translate(work, image, binary, sections, entries)

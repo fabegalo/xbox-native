@@ -13,8 +13,8 @@ add_subdirectory("${SDK}" sdk EXCLUDE_FROM_ALL)
 # Keep the SDK checkout pristine. Replace storage and presentation inside the same
 # kernel target so file opens and directory queries see the same mount.
 get_target_property(kernel_sources xbox_kernel SOURCES)
-list(REMOVE_ITEM kernel_sources kernel_bridge.c xbox_memory_layout.c kernel_hal.c kernel_path.c)
-set_property(TARGET xbox_kernel PROPERTY SOURCES "${kernel_sources};${WORK}/kernel_bridge.c;${WORK}/xbox_memory_layout.c;${WORK}/kernel_hal.c;${WORK}/kernel_path.c")
+list(REMOVE_ITEM kernel_sources kernel_bridge.c xbox_memory_layout.c kernel_hal.c kernel_path.c kernel_io.c)
+set_property(TARGET xbox_kernel PROPERTY SOURCES "${kernel_sources};${WORK}/kernel_bridge.c;${WORK}/xbox_memory_layout.c;${WORK}/kernel_hal.c;${WORK}/kernel_path.c;${WORK}/kernel_io.c")
 
 file(GLOB translated CONFIGURE_DEPENDS "${WORK}/gen/recomp_*.c")
 list(REMOVE_ITEM translated "${WORK}/gen/recomp_stubs_unresolved.c")

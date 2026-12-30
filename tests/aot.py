@@ -1,19 +1,22 @@
 """Synthetic tests for the optional Windows host. No SDK, BIOS or game required."""
 import importlib.util
 import json
+import queue
 from pathlib import Path
 import struct
 import sys
 import tempfile
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src/aot"))
 import audio_mmio
+import bridge
 import callbacks
 import handoff
 import disc
 import discover
+import drive
 import prepare
 import portable
 
@@ -35,6 +38,16 @@ def resolve(code, writable=True):
         dict(name="D3D", executable=True, writable=False, raw_addr="0", raw_size=len(code)),
         dict(name=".data", writable=writable, virtual_addr="0x2000", virtual_size=1024),
     ])
+
+
+def host(run):
+    """Stand in for sp.Popen: the guest runs to its end as it is started."""
+    def start(command, cwd, env, creationflags):
+        process = MagicMock()
+        process.__enter__.return_value = process
+        process.poll.return_value = process.wait.return_value = run(command, cwd, env)
+        return process
+    return start
 
 
 class Preparation(unittest.TestCase):
@@ -203,16 +216,87 @@ class Preparation(unittest.TestCase):
                 disc.component(name)
 
     def test_handoff_is_closed_over_prepared_images(self):
-        images = {"next.xbe": ()}
+        key = r"\device\cdrom0\next.xbe"
+        images = {key: ()}
 
         def page(name):
             return (bytes(8) + name + b"\0").ljust(4096, b"\0")
 
-        self.assertEqual(handoff.requested(page(rb"\Device\CdRom0;NEXT.xbe"), images), "next.xbe")
+        self.assertEqual(handoff.requested(page(rb"\Device\CdRom0;NEXT.xbe"), images), key)
+        module = r"\device\harddisk0\partition2\folder\next.xbe"
+        nested = page(rb"\Device\Harddisk0\partition2\Folder;NEXT.xbe")
+        self.assertEqual(handoff.requested(nested, {module: (), key: ()}), module)
         for bad in (bytes(9), bytes(4096), page(rb"\Device\CdRom0;unprepared.xbe"),
-                    page(rb"\Device\CdRom0;..\next.xbe"), page(rb"C:\next.xbe")):
+                    page(rb"\Device\CdRom0;..\next.xbe"), page(rb"C:\next.xbe"), nested):
             with self.assertRaises(ValueError):
                 handoff.requested(bad, images)
+
+    def test_dashboard_request_names_no_image(self):
+        page = (1).to_bytes(4, "little").ljust(4096, b"\0")
+        images = {"game": ("game", "x", "X"), "dash": ("dash", "y", "Y")}
+        self.assertEqual(handoff.requested(page, images, "dash"), "dash")
+        self.assertIsNone(handoff.requested(page, images))
+        for system, expected in (("dash", ["game", "dash"]), (None, ["game"])):
+            with tempfile.TemporaryDirectory() as folder:
+                bundle = Path(folder)
+                (bundle / "state").mkdir()
+                hosts = []
+
+                def child(command, cwd, env):
+                    if not hosts:
+                        Path(env["XBOX_NATIVE_OUT"]).write_bytes(page)
+                    else:
+                        self.assertEqual(Path(env["XBOX_NATIVE_IN"]).read_bytes(), page)
+                    hosts.append(command[0])
+                    return 0
+
+                with patch.object(handoff.sp, "Popen", host(child)), patch("builtins.print"):
+                    self.assertEqual(handoff.launch(bundle, images, "game", {}, system), 0)
+                self.assertEqual(hosts, expected)
+
+    def test_reboot_without_page_follows_boot_order(self):
+        disc, system = r"\device\cdrom0\default.xbe", r"\device\harddisk0\partition2\system.xbe"
+        images = {system: ("dash", "x", "X"), disc: ("game", "y", "Y")}
+        self.assertEqual(handoff.requested(b"", images, system), disc)
+        self.assertEqual(handoff.requested(b"", {system: ()}, system), system)
+        with tempfile.TemporaryDirectory() as folder:
+            bundle = Path(folder)
+            (bundle / "state").mkdir()
+            hosts = []
+
+            def child(command, cwd, env):
+                hosts.append(command[0])
+                self.assertNotIn("XBOX_NATIVE_IN", env)
+                Path(env["XBOX_NATIVE_OUT"]).touch()
+                return 0
+
+            with patch.object(handoff.sp, "Popen", host(child)), self.assertRaises(RuntimeError):
+                handoff.launch(bundle, images, system, {}, system)
+            self.assertEqual(hosts, ["dash", "game", "game", "game"])
+
+    def test_missing_system_module_reopens_dashboard(self):
+        page = (bytes(8) + rb"\Device\Harddisk0\Partition2\Folder;module.xbe").ljust(4096, b"\0")
+        with tempfile.TemporaryDirectory() as folder:
+            bundle = Path(folder)
+            (bundle / "state").mkdir()
+            for entry, runs in (("dash", 2), ("game", 1)):
+                hosts = []
+
+                def child(command, cwd, env):
+                    self.assertNotIn("XBOX_NATIVE_IN", env)
+                    if not hosts:
+                        Path(env["XBOX_NATIVE_OUT"]).write_bytes(page)
+                    hosts.append(command[0])
+                    return 0
+
+                images = {"dash": ("dash", "x", "X"), "game": ("game", "y", "Y")}
+                with patch.object(handoff.sp, "Popen", host(child)), patch("builtins.print"):
+                    if entry == "dash":
+                        self.assertEqual(handoff.launch(bundle, images, entry, {}, "dash"), 0)
+                    else:
+                        with self.assertRaises(handoff.Unprepared):
+                            handoff.launch(bundle, images, entry, {}, "dash")
+                self.assertEqual(len(hosts), runs)
 
     def test_discovery_forwards_page_only_to_requested_module(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -260,7 +344,9 @@ class Preparation(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             bundle = Path(folder)
             (bundle / "state").mkdir()
-            images = {"system.xbe": ("a", "x"), "default.xbe": ("b", "y")}
+            names = (r"\Device\Harddisk0\Partition2\system.xbe", r"\Device\CdRom0\default.xbe")
+            system, game = (name.lower() for name in names)
+            images = {system: ("a", "x", names[0]), game: ("b", "y", names[1])}
             events = []
             paths = [rb"\Device\CdRom0;default.xbe", rb"\Device\Harddisk0\Partition2;system.xbe"]
 
@@ -276,10 +362,118 @@ class Preparation(unittest.TestCase):
                 events.append((command[0], page))
                 return 0
 
-            with patch.object(handoff.sp, "call", child):
-                self.assertEqual(handoff.launch(bundle, images, "system.xbe", {}, "system.xbe"), 0)
+            with patch.object(handoff.sp, "Popen", host(child)):
+                self.assertEqual(handoff.launch(bundle, images, system, {}, system), 0)
             self.assertEqual([x for x, _ in events], ["a", "b", "a"])
             self.assertEqual(list((bundle / "state").iterdir()), [])
+
+    def test_drive_serves_the_running_dashboard(self):
+        """Insert, swap and refuse a disc without closing the dashboard."""
+        with tempfile.TemporaryDirectory() as folder:
+            env, seen = {}, []
+            bay = drive.Drive(Path(folder) / "drive", env)
+
+            def state():
+                return Path(env["XBOX_NATIVE_DRIVE"]).read_text(encoding="utf8").splitlines()
+
+            def load(session):
+                if session.name == "bad":
+                    raise ValueError("not prepared")
+                return {session.name: ()}, Path(folder) / session.name, 7
+
+            self.assertEqual(state(), ["40 0", ""])
+            lines = queue.Queue()
+            for line in ("insert one", "insert bad", "noise", "insert two", "eject"):
+                lines.put(line)
+            child = Mock()
+            child.poll.side_effect = lambda: seen.append((state(), set(bay.images))) or (
+                0 if lines.empty() else None)
+            with patch("builtins.print"), patch.object(drive.time, "sleep") as sleep:
+                sleep.side_effect = lambda _: seen.append((state(), set(bay.images)))
+                self.assertFalse(drive.attend(child, bay, lines, load, False))
+            one, two = (([f"60 7", str((Path(folder) / x).resolve())], {x}) for x in ("one", "two"))
+            empty, opened = (["40 0", ""], set()), (["10 0", ""], set())
+            # A swap shows the open tray between both discs.
+            self.assertEqual(seen, [empty, one, one, one, opened, two, opened])
+            child.terminate.assert_not_called()
+
+    def test_ejecting_a_running_title_opens_the_dashboard(self):
+        system, game = r"\device\harddisk0\partition2\dash.xbe", r"\device\cdrom0\default.xbe"
+        images = {system: ("dash", "x", handoff.SYSTEM + "dash.xbe")}
+        disc_images = {game: ("game", "y", handoff.DISC + "default.xbe")}
+        for request, state in (("eject", "10 0"), ("insert other", "60 9")):
+            with tempfile.TemporaryDirectory() as folder:
+                bundle = Path(folder)
+                (bundle / "state").mkdir()
+                lines, hosts, closed = queue.Queue(), [], []
+
+                def start(command, cwd, env, creationflags):
+                    process = MagicMock()
+                    process.__enter__.return_value = process
+                    hosts.append(command[0])
+                    if len(hosts) == 1:
+                        Path(env["XBOX_NATIVE_OUT"]).touch()
+                    elif len(hosts) == 2:
+                        lines.put(request)
+                    else:
+                        self.assertNotIn("XBOX_NATIVE_IN", env)
+                        drive_file = Path(env["XBOX_NATIVE_DRIVE"]).read_text(encoding="utf8")
+                        self.assertEqual(drive_file.splitlines()[0], state)
+                    process.poll.return_value = None if len(hosts) == 2 else 0
+                    process.wait.return_value = 0
+                    return process
+
+                with patch.object(handoff.sp, "Popen", start), patch("builtins.print"), \
+                        patch.object(drive, "close", closed.append):
+                    status = handoff.launch(
+                        bundle, images, system, {}, system, disc=(disc_images, bundle, 5),
+                        lines=lines, load=lambda _: (disc_images, bundle, 9))
+                self.assertEqual((status, hosts), (0, ["dash", "game", "dash"]))
+                self.assertEqual(len(closed), 1)
+
+    def test_video_overlay_reaches_the_window_and_the_vblank(self):
+        import discover
+        backend = "\n".join([
+            "static void present_blit(RenderTarget *rt, int filter, unsigned overscan, int internal)\n{",
+            "#ifdef XBOXRECOMP_ENHANCE\n    s_ovl_place = r;\n#endif\n}",
+            "static void d3d11_flip(uint32_t surface_offset, uint32_t pitch)\n{",
+            "        int blit = !stock && (eo->overscan);",
+            "    s_presents++;\n    dump_frame();\n}",
+            "static void d3d11_on_poll(void)\n{\n}"])
+        bridge = "    InterlockedIncrement(&g_vblank_total);\n"
+        window, clock = discover.video_source(backend, bridge)
+        self.assertLess(window.index("native_video_flip();"), window.index("dump_frame();"))
+        self.assertLess(window.index('#include "video_overlay.h"'), window.index("static void d3d11_flip"))
+        self.assertIn("d3d11_on_poll(void)\n{\n    native_video_idle();", window)
+        self.assertLess(clock.index("native_video_vblank();"), clock.index("g_vblank_total"))
+        self.assertIn("video_overlay.h", prepare.CONTRACT)
+        for unknown in ((backend.replace("dump_frame", "dump"), bridge), (backend, bridge * 2)):
+            with self.assertRaises(ValueError):
+                discover.video_source(*unknown)
+
+    def test_early_direct3d_is_woken_when_the_gpu_catches_up(self):
+        limit = "#define XBOX_MAX_THREAD_STACKS  32\n"
+        gate = "if (!regs || !nv2a_gr_notify_wanted(param, g_gr_notify_mask))"
+        source = discover.memory_source(limit + gate)
+        self.assertIn("STACKS  64", source)
+        self.assertIn("(param != 0x310u && !nv2a_gr_notify_wanted(param, g_gr_notify_mask))", source)
+        for unknown in (gate, limit, limit + gate * 2):
+            with self.assertRaises(ValueError):
+                discover.memory_source(unknown)
+
+    def test_console_has_no_network_cable(self):
+        self.assertEqual(prepare.settings(False)["RECOMP_ETH_LINK"], "0")
+
+    def test_keyboard_drives_only_visible_sessions(self):
+        self.assertEqual(prepare.settings(True)["RECOMP_KEYBOARD"], "1")
+        self.assertNotIn("RECOMP_KEYBOARD", prepare.settings(False))
+
+    def test_link_names_ignore_case(self):
+        match = "strcmp(g_symlinks[i].link, name) == 0"
+        self.assertEqual(bridge.link_source(f"if ({match})"), f"if (_stricmp{match[6:]})")
+        for unknown in ("", match * 2):
+            with self.assertRaises(ValueError):
+                bridge.link_source(unknown)
 
     def test_ac97_control_stores(self):
         for channel in range(8):
@@ -322,7 +516,8 @@ class Preparation(unittest.TestCase):
         files = ["default.xbe", "Next.XBE", "other.xbe", "textures/a.xbe", "track.wav"]
         self.assertEqual(disc.modules("DEFAULT.XBE", files, []), ["Next.XBE", "other.xbe"])
         self.assertEqual(disc.modules("default.xbe", files, ["next.xbe"]), ["Next.XBE"])
-        self.assertEqual(disc.modules("system.xbe", files, []), [])
+        self.assertEqual(disc.modules("system.xbe", ["system.xbe", "Folder/Next.XBE", "a.bin"], []),
+                         ["Folder/Next.XBE"])
         with self.assertRaises(ValueError):
             disc.modules("default.xbe", files, ["../next.xbe"])
 

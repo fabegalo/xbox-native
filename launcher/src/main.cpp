@@ -70,9 +70,10 @@ int main(int argc, char* argv[]) {
     const QCommandLineOption expect_entries({QStringLiteral("expect-entries")}, QStringLiteral("Persisted entries expected (automation)."), QStringLiteral("n"));
     const QCommandLineOption expect_ready({QStringLiteral("expect-ready")}, QStringLiteral("Ready entries expected (automation)."), QStringLiteral("n"));
     const QCommandLineOption job({QStringLiteral("job")}, QStringLiteral("prepare:<id> or play:<id> after the UI checks (automation)."), QStringLiteral("mode:id"));
+    const QCommandLineOption drive({QStringLiteral("drive")}, QStringLiteral("<seconds>:<id> inserts a disc while the job plays, <seconds>: ejects and <seconds>:close ends it (automation)."), QStringLiteral("step"));
     const QCommandLineOption window_size({QStringLiteral("window-size")}, QStringLiteral("Initial window size WxH."), QStringLiteral("size"));
     parser.addOptions({root_option, data_dir, automate, self_test_option, import_option, screenshots, expect_entries,
-                       expect_ready, job, window_size});
+                       expect_ready, job, drive, window_size});
     parser.process(app);
 
     const QString root = project_root(parser.value(root_option));
@@ -133,6 +134,7 @@ int main(int argc, char* argv[]) {
         if (parser.isSet(job)) {
             options.job_mode = parser.value(job).section(QLatin1Char(':'), 0, 0);
             options.job_id = parser.value(job).section(QLatin1Char(':'), 1);
+            options.drive = parser.values(drive);
         }
         automation = std::make_unique<nl::Automation>(launcher, engine, options);
         automation->start();

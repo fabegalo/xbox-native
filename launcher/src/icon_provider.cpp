@@ -36,6 +36,7 @@ const QHash<QString, QString>& icons() {
         {QStringLiteral("external"), QStringLiteral(R"(<path d="M14 4h6v6M20 4l-8.5 8.5"/><path d="M18 14v4.5a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 4 18.5v-11A1.5 1.5 0 0 1 5.5 6H10"/>)")},
         {QStringLiteral("copy"), QStringLiteral(R"(<rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2"/><path d="M15.5 8.5V5.5a1.5 1.5 0 0 0-1.5-1.5H5.5A1.5 1.5 0 0 0 4 5.5V14a1.5 1.5 0 0 0 1.5 1.5h3"/>)")},
         {QStringLiteral("stop"), QStringLiteral(R"(<rect x="6.5" y="6.5" width="11" height="11" rx="2"/>)")},
+        {QStringLiteral("eject"), QStringLiteral(R"(<path d="M12 5.5 5.5 14h13z"/><path d="M5.5 18.5h13"/>)")},
         {QStringLiteral("file"), QStringLiteral(R"(<path d="M13.5 3.5H7a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9z"/><path d="M13.5 3.5V9H19"/>)")},
         {QStringLiteral("list"), QStringLiteral(R"(<path d="M9 6.5h11M9 12h11M9 17.5h11M4.5 6.5h.1M4.5 12h.1M4.5 17.5h.1"/>)")},
         {QStringLiteral("grid"), QStringLiteral(R"(<rect x="4" y="4" width="6.5" height="6.5" rx="1.2"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.2"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.2"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.2"/>)")},

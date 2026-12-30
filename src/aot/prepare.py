@@ -13,15 +13,17 @@ import tempfile
 import time
 
 from disc import component, modules, unpack
-from handoff import launch, requested
+from handoff import DISC, SYSTEM, address, launch, requested
 from discover import complete_frames, generate
+from drive import Drive, requests
 
 ROOT = Path(__file__).resolve().parent
 SDK_REV = "1e143c6ed4807d5e596b3e23a3d610f2e2e12584"
 CAPSTONE_VERSION = "5.0.9"
 HOST = "xbox-aot.exe"
-CONTRACT = ("prepare.py", "disc.py", "bridge.py", "handoff.py", "discover.py", "host.c",
-            "settings.c", "audio_mmio.py", "callbacks.py", "sample_grid.h", "CMakeLists.txt")
+CONTRACT = ("prepare.py", "disc.py", "bridge.py", "handoff.py", "drive.py", "discover.py", "host.c",
+            "settings.c", "audio_mmio.py", "callbacks.py", "sample_grid.h",
+            "video_overlay.h", "CMakeLists.txt")
 
 
 def sha(path):
@@ -43,12 +45,15 @@ def settings(window):
     env = {k: v for k, v in os.environ.items() if not k.startswith(("RECOMP_", "XBOX_NATIVE_"))}
     # Keep guest threads on one CPU, with device workers scheduled separately.
     # Use the session's cache partition across quick reboots into another XBE.
+    # No network adapter is emulated, so the console reports an unplugged cable.
     env.update(RECOMP_GUEST_CPUS="one", RECOMP_STORAGE_RAM_CACHE="0",
                RECOMP_USB="1", RECOMP_PB_EXEC="1", RECOMP_UNIMPL_TRAP="1",
                RECOMP_VBLANK="paced", RECOMP_TITLE_KEVENTS="1",
-               RECOMP_PB_BACKEND="d3d11", RECOMP_AC97_READY="1", RECOMP_FLIP_PACING="1")
+               RECOMP_PB_BACKEND="d3d11", RECOMP_AC97_READY="1", RECOMP_FLIP_PACING="1",
+               RECOMP_ETH_LINK="0")
     if window:
-        env["RECOMP_FB_WINDOW"] = "1"
+        # The keys add to the first controller, or stand in for one.
+        env.update(RECOMP_FB_WINDOW="1", RECOMP_KEYBOARD="1")
     return env
 
 
@@ -70,37 +75,48 @@ def verified(bundle):
         raise ValueError("prepared host, media or runtime changed; prepare into a new directory")
     entry = manifest["entry"]
     images = catalog(bundle, entry, manifest["identity"])
-    return entry.lower(), images, manifest["identity"]["sectors"]
+    device = volume(entry)
+    return address(device, entry).lower(), images, manifest["identity"]["sectors"]
 
 
 def run(bundle, disc=None):
     entry, images, sectors = verified(bundle)
     env = settings(True)
-    system = None if entry == "default.xbe" else entry
-    if disc:
-        first, modules, sectors = verified(disc)
-        if not system or first != "default.xbe" or system in modules:
+    system = entry if entry.startswith(SYSTEM.lower()) else None
+    if not system:
+        if disc:
             raise ValueError("mount a prepared disc on a system session")
-        images.update(modules)
-        env["XBOX_NATIVE_DISC"] = str(disc / "media")
-    elif not system:
-        env["XBOX_NATIVE_DISC"] = str(bundle / "media")
-    if sectors:
-        env["XBOX_NATIVE_SECTORS"] = str(sectors)
-    return launch(bundle, images, entry, env, system)
+        return launch(bundle, images, entry, env, disc=(images, bundle / "media", sectors))
+    return launch(bundle, images, entry, env, system, disc=mounted(disc) if disc else None,
+                  lines=requests(), load=mounted)
+
+
+def mounted(session):
+    first, images, sectors = verified(session.resolve())
+    if not first.startswith(DISC.lower()):
+        raise ValueError("this session is not a prepared disc")
+    return images, session.resolve() / "media", sectors
+
+
+def volume(entry):
+    return DISC if entry.lower() == "default.xbe" else SYSTEM
 
 
 def catalog(bundle, entry, identity):
+    # Map lowercase console paths to the host, original image and exact path.
+    device = volume(entry)
     if identity["media"].get(component(entry)) != identity["image"]:
         raise ValueError("entry image does not match media")
-    images = {entry.lower(): (bundle / HOST, bundle / "source.xbe")}
+    name = address(device, entry)
+    images = {name.lower(): (bundle / HOST, bundle / "source.xbe", name)}
     for path, digest in identity["media"].items():
         if not path.lower().endswith(".xbe") or path == entry:
             continue
         if digest + "/" + HOST in identity["modules"]:
-            if path.lower() in images:
+            name = address(device, path)
+            if name.lower() in images:
                 raise ValueError("ambiguous executable name")
-            images[path.lower()] = (bundle / "modules" / digest / HOST, bundle / "media" / path)
+            images[name.lower()] = (bundle / "modules" / digest / HOST, bundle / "media" / path, name)
     return images
 
 
@@ -116,10 +132,10 @@ def observe(exe, session, log, seconds, source=None, name=None, *, page=None, ou
     if source:
         env["XBOX_NATIVE_SOURCE"] = str(source)
         env["XBOX_NATIVE_IMAGE"] = name
-        if name.startswith(r"\Device\CdRom0"):
-            env["XBOX_NATIVE_DISC"] = str(session / "media")
-            if (session / "sectors").exists():
-                env["XBOX_NATIVE_SECTORS"] = (session / "sectors").read_text()
+        drive = Drive(log.with_suffix(".drive"), env)
+        if name.startswith(DISC):
+            sectors = session / "sectors"
+            drive.insert({}, session / "media", sectors.read_text() if sectors.exists() else 0)
     with log.open("wb") as stream, sp.Popen(
         [str(exe)], cwd=session, env=env, stdout=stream, stderr=sp.STDOUT
     ) as child:
@@ -144,7 +160,7 @@ def observe(exe, session, log, seconds, source=None, name=None, *, page=None, ou
         finally:
             if child.poll() is None:
                 child.terminate()
-                child.wait(timeout=10)
+                child.wait(timeout=60)
     if child.returncode == 0:
         return None
     markers = {33: b"missing indirect branch", 32: b"unsupported unresolved AOT target at"}
@@ -237,9 +253,7 @@ def compile_xbe(args, sdk, work, bundle, name, *, page=None, output=None):
 
 
 def link_xbe(args, sdk, work, bundle, name, *, page=None, output=None):
-    prefix = ("\\Device\\CdRom0\\" if (bundle / "media/default.xbe").exists()
-              else "\\Device\\Harddisk0\\Partition2\\")
-    guest_path = prefix + name.replace("/", "\\")
+    guest_path = address(DISC if (bundle / "media/default.xbe").exists() else SYSTEM, name)
     if len(guest_path.encode("ascii")) >= 64:
         raise ValueError("guest image path exceeds the runtime limit")
     entries = set()
@@ -299,7 +313,8 @@ def prepare(args, setup=None):
 
     secondary = modules(image.name, media, args.module)
     with tempfile.TemporaryDirectory(dir=work) as folder:
-        output = Path(folder) / "launch" if secondary else None
+        # Only a disc loader hands off on its own. System modules open from menus.
+        output = Path(folder) / "launch" if secondary and volume(image.name) == DISC else None
         exe, entries = compile_xbe(args, sdk, work, bundle, image.name, output=output)
         translated = compile_modules(args, sdk, work, bundle, media, secondary, output)
     shutil.copyfile(exe, bundle / HOST)
@@ -321,9 +336,9 @@ def prepare(args, setup=None):
 
 def compile_modules(args, sdk, work, bundle, media, secondary, output):
     first = None
-    if output and output.is_file():
-        catalog = {p.lower() for p in media if p.lower().endswith(".xbe")}
-        first = requested(output.read_bytes(), catalog)
+    if output and output.is_file() and output.stat().st_size:
+        known = {address(DISC, p).lower(): p for p in media if p.lower().endswith(".xbe")}
+        first = known.get(requested(output.read_bytes(), known))
     translated = {}
     for name in secondary:
         key = media[name]
@@ -333,7 +348,7 @@ def compile_modules(args, sdk, work, bundle, media, secondary, output):
         folder.mkdir(parents=True)
         shutil.copyfile(bundle / "media" / name, folder / "source.xbe")
         child, translated[key] = compile_xbe(args, sdk, folder, bundle, name,
-                                            page=output if name.lower() == first else None)
+                                            page=output if name == first else None)
         target = bundle / "modules" / key
         target.mkdir(parents=True)
         shutil.copyfile(child, target / HOST)
@@ -352,7 +367,7 @@ def main(setup=None, installed=None):
         prep.add_argument("--sdk", type=Path, required=True)
         prep.add_argument("--cli", type=Path, required=True)
         prep.add_argument("--cmake", default="cmake")
-    prep.add_argument("--module", action="append", default=[], help="select a root XBE instead of preparing all secondary modules")
+    prep.add_argument("--module", action="append", default=[], help="select a secondary XBE instead of preparing all of them")
     prep.add_argument("--seconds", type=int, choices=range(5, 61), metavar="5..60", default=18,
                       help="probe duration (disc loaders writing cache may run for up to 180 s)")
     play = commands.add_parser("run", help="verify and launch a prepared session")

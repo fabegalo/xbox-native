@@ -22,6 +22,9 @@ foreach(doc LLVM Clang Ninja Capstone)
     file(COPY "${cache}/${doc}.txt" DESTINATION "${bin}/tools/licenses")
 endforeach()
 file(ARCHIVE_EXTRACT INPUT "${cache}/python.zip" DESTINATION "${bin}/python")
+# An earlier version's metadata would make the installed decoder ambiguous.
+file(GLOB stale "${bin}/python/capstone" "${bin}/python/capstone-*.dist-info")
+file(REMOVE_RECURSE ${stale})
 file(ARCHIVE_EXTRACT INPUT "${cache}/capstone.whl" DESTINATION "${bin}/python")
 # Git runs only on the packaging machine. Export tracked blobs from the pinned
 # commit without inheriting the builder's checkout, line endings or local edits.

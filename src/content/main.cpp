@@ -103,7 +103,8 @@ int main(int argc, char** argv) {
 #ifdef XBOX_PORTABLE_AOT
     std::cerr << "       xbox-native check\n"
                  "       xbox-native prepare <xbe-or-iso> <output>\n"
-                 "       xbox-native run <session>\n";
+                 "       xbox-native run <session> [--disc <session>]\n"
+                 "While a dashboard runs, enter \"insert <session>\" or \"eject\".\n";
 #endif
     return 2;
 }

@@ -629,9 +629,10 @@ bool Launcher::start_job(const QString& id, const QString& mode, bool then_play)
         return refuse(state.value(QStringLiteral("reason")).toString());
 
     QStringList arguments;
+    const bool dashboard = e->role == QLatin1String("dashboard");
     if (playing) {
         arguments = {QStringLiteral("run"), QDir::toNativeSeparators(sessions_.session(id))};
-        if (const QString disc = trayDisc(); e->role == QLatin1String("dashboard") && !disc.isEmpty())
+        if (const QString disc = trayDisc(); dashboard && !disc.isEmpty())
             arguments << QStringLiteral("--disc") << QDir::toNativeSeparators(sessions_.session(disc));
     } else {
         sessions_.discard(id); // left by an interrupted preparation
@@ -669,7 +670,10 @@ bool Launcher::start_job(const QString& id, const QString& mode, bool then_play)
     job_module_ = 0;
     job_started_ = now_ms();
     job_finished_ = 0;
-    job_stopping_ = job_session_started_ = false;
+    job_stopping_ = job_drive_busy_ = job_disc_running_ = false;
+    job_has_drive_ = playing && dashboard;
+    job_disc_.clear();
+    job_next_disc_ = job_has_drive_ ? trayDisc() : QString();
     job_then_play_ = then_play;
     job_buffer_.clear();
     job_visible_ = true;
@@ -703,14 +707,52 @@ void Launcher::on_job_output() {
         if (line.trimmed().isEmpty()) continue;
         log_.append(line);
         job_last_error_ = line; // the CLI ends with the reason when it fails
-        const QString stage = console::stage(line, job_mode_);
+        updated |= follow_drive(line);
+        QString stage = console::stage(line, job_mode_);
         if (stage.isEmpty()) continue;
         if (line == QLatin1String("parse")) ++job_module_;
-        if (stage == QLatin1String("Running")) job_session_started_ = true;
+        if (stage == QLatin1String("Running") && job_has_drive_)
+            stage = job_disc_running_ ? QStringLiteral("Running the disc in the drive") : QStringLiteral("Running the dashboard");
         job_stage_ = stage;
         updated = true;
     }
     if (updated) emit jobChanged();
+}
+
+// src/aot/drive.py and handoff.py report the drive and the executable they start.
+bool Launcher::follow_drive(const QString& line) {
+    if (!job_has_drive_) return false;
+    if (line.startsWith(QLatin1String("Console image: "))) {
+        job_disc_running_ = line.contains(QLatin1String("\\Device\\CdRom0\\"), Qt::CaseInsensitive);
+        return false;
+    }
+    const QString refused = QStringLiteral("Disc not inserted: ");
+    if (line == QLatin1String("Drive: loaded")) {
+        job_disc_ = job_next_disc_;
+    } else if (line == QLatin1String("Drive: open")) {
+        job_disc_.clear();
+    } else if (line.startsWith(refused)) {
+        job_next_disc_ = job_disc_;
+        emit notify(QStringLiteral("error"), QStringLiteral("The disc was not inserted"), line.mid(refused.size()), {});
+    } else {
+        return false;
+    }
+    job_drive_busy_ = job_disc_ != job_next_disc_;
+    return true;
+}
+
+bool Launcher::changeDisc(const QString& id) {
+    if (!jobHasDrive() || job_drive_busy_ || id == job_disc_) return false;
+    QByteArray request = "eject\n";
+    if (!id.isEmpty()) {
+        if (prepared_.value(id) != QLatin1String("ready")) return false;
+        request = "insert " + QDir::toNativeSeparators(sessions_.session(id)).toUtf8() + '\n';
+    }
+    if (process_->write(request) != request.size()) return false;
+    job_next_disc_ = id;
+    job_drive_busy_ = true;
+    emit jobChanged();
+    return true;
 }
 
 void Launcher::on_job_finished(int code, QProcess::ExitStatus status) {
@@ -720,6 +762,7 @@ void Launcher::on_job_finished(int code, QProcess::ExitStatus status) {
     kill_timer_.stop();
     process_->deleteLater();
     process_ = nullptr;
+    job_has_drive_ = job_drive_busy_ = false;
     log_.append(QStringLiteral("# exit code %1").arg(code));
     const bool ok = status == QProcess::NormalExit && code == 0;
     if (job_mode_ == QLatin1String("play")) {

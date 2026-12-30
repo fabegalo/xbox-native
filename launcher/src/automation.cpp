@@ -130,12 +130,22 @@ void Automation::run_job() {
     QVariant ok;
     if (window) QMetaObject::invokeMethod(window, "automationShow", Q_RETURN_ARG(QVariant, ok), Q_ARG(QVariant, QStringLiteral("job")));
     QTimer::singleShot(4000, this, [this] { capture(QStringLiteral("job-running")); });
+    for (const QString& step : options_.drive)
+        QTimer::singleShot(step.section(QLatin1Char(':'), 0, 0).toInt() * 1000, this,
+                           [this, step] { use_drive(step.section(QLatin1Char(':'), 1)); });
     wait_idle([this] {
         out() << "automation: job " << launcher_.jobState() << ": " << launcher_.jobMessage() << Qt::endl;
         capture(QStringLiteral("job-finished"));
         if (launcher_.jobState() == QLatin1String("failed")) fail(QStringLiteral("job failed"));
         finish();
     }, 3600000);
+}
+
+void Automation::use_drive(const QString& step) {
+    out() << "automation: " << launcher_.jobStage() << "; drive: " << (step.isEmpty() ? QStringLiteral("eject") : step) << Qt::endl;
+    capture(QStringLiteral("drive-") + (step.isEmpty() ? QStringLiteral("eject") : step));
+    if (step == QLatin1String("close")) launcher_.stopJob();
+    else if (!launcher_.changeDisc(step)) fail(QStringLiteral("the drive refused the request"));
 }
 
 void Automation::capture(const QString& name) {

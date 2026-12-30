@@ -234,8 +234,8 @@ Flickable {
                         visible: slotCard.modelData.selectable === true && slotCard.modelData.ready
                         SettingRow {
                             Layout.fillWidth: true
-                            title: qsTr("Disc in the drive")
-                            description: Launcher.trayDiscs.length > 0 ? qsTr("Mounted when the dashboard starts. Launching the game from the dashboard and returning to it is not verified yet.")
+                            title: qsTr("Disc at startup")
+                            description: Launcher.trayDiscs.length > 0 ? qsTr("With a disc already in the drive, the console opens the game at once. Leave it empty to see the dashboard first, then insert a disc from the session bar.")
                                                                        : qsTr("Prepare a game in the library to be able to mount it here.")
                             iconName: "disc"
                             AppComboBox {

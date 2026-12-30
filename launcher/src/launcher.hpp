@@ -75,6 +75,10 @@ class Launcher : public QObject {
     // Executables of the title translated so far (1 = the main one).
     Q_PROPERTY(int jobModule READ jobModule NOTIFY jobChanged)
     Q_PROPERTY(QString jobLogs READ jobLogs NOTIFY jobChanged)
+    // The console's drive while a dashboard session runs: the disc in it or going in, or empty.
+    Q_PROPERTY(bool jobHasDrive READ jobHasDrive NOTIFY jobChanged)
+    Q_PROPERTY(bool jobDriveBusy READ jobDriveBusy NOTIFY jobChanged)
+    Q_PROPERTY(QString jobDisc READ jobDisc NOTIFY jobChanged)
     Q_PROPERTY(double jobStartedAt READ jobStartedAt NOTIFY jobChanged)
     Q_PROPERTY(double jobFinishedAt READ jobFinishedAt NOTIFY jobChanged)
     // Settings
@@ -139,6 +143,9 @@ public:
     QString jobMessage() const { return job_message_; }
     int jobModule() const { return job_module_; }
     QString jobLogs() const;
+    bool jobHasDrive() const { return process_ != nullptr && job_has_drive_ && !job_stopping_; }
+    bool jobDriveBusy() const { return job_drive_busy_; }
+    QString jobDisc() const { return job_drive_busy_ ? job_next_disc_ : job_disc_; }
     double jobStartedAt() const { return static_cast<double>(job_started_); }
     double jobFinishedAt() const { return static_cast<double>(job_finished_); }
 
@@ -158,7 +165,7 @@ public:
     // Length of each discovery probe that preparation runs, in seconds (5 to 60).
     int probeSeconds() const;
     void setProbeSeconds(int value);
-    // Prepared game mounted in the drive when the dashboard starts, or empty.
+    // Prepared game already in the drive when the dashboard starts, or empty.
     QString trayDisc() const;
     void setTrayDisc(const QString& id);
     QVariantList trayDiscs() const;
@@ -184,6 +191,9 @@ public:
     Q_INVOKABLE bool deletePreparation(const QString& id);
     Q_INVOKABLE bool prepare(const QString& id);
     Q_INVOKABLE bool play(const QString& id);
+    // Puts a prepared disc in the running dashboard's drive; an empty id ejects. A
+    // game that loses its disc closes and the dashboard opens, as on the console.
+    Q_INVOKABLE bool changeDisc(const QString& id);
     Q_INVOKABLE void stopJob();
     Q_INVOKABLE void dismissJob();
     Q_INVOKABLE void checkToolchain();
@@ -222,6 +232,7 @@ private:
     bool start_job(const QString& id, const QString& mode, bool then_play = false);
     void finish_job(const QString& result, const QString& message);
     void on_job_output();
+    bool follow_drive(const QString& line);
     void on_job_finished(int code, QProcess::ExitStatus status);
     void kill_tree(bool force);
     QString data_file(const QString& name) const;
@@ -268,7 +279,8 @@ private:
     bool job_then_play_{};
     bool job_publishing_{};
     int job_module_{};
-    bool job_session_started_{};
+    bool job_has_drive_{}, job_drive_busy_{}, job_disc_running_{};
+    QString job_disc_, job_next_disc_; // in the drive, and asked for
     QString job_entry_, job_title_, job_mode_, job_state_, job_stage_, job_message_, job_last_error_;
     qint64 job_started_{}, job_finished_{};
     QTimer kill_timer_;

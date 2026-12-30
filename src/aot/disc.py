@@ -47,16 +47,15 @@ def unpack(source, target):
 
 def modules(entry, files, selected):
     # No title database. A disc may hand off to any other root executable.
-    if entry.lower() != "default.xbe":
-        if selected:
-            raise ValueError("secondary executables require a disc entry")
-        return []
+    # System software also keeps its own modules in folders beside the entry.
+    nested = entry.lower() != "default.xbe"
     catalog = {path.lower(): path for path in files
-               if "/" not in path and path.lower().endswith(".xbe")
+               if (nested or "/" not in path) and path.lower().endswith(".xbe")
                and path.lower() != entry.lower()}
     if not selected:
         return sorted(catalog.values())
-    names = dict.fromkeys(component(item).lower() for item in selected)
+    names = dict.fromkeys("/".join(component(x) for x in item.split("/")).lower()
+                          for item in selected)
     if not names.keys() <= catalog.keys():
         raise ValueError("unknown secondary executable")
     return [catalog[key] for key in names]

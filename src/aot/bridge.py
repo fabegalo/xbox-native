@@ -26,8 +26,8 @@ def bridge_source(source):
     // IOCTL_CDROM_READ_TOC. A single XDVDFS data track has no audio
     // sessions. Return the actual lead-out in minutes, seconds and frames.
     if (handle == BRIDGE_CDROM_HANDLE && ioctl == 0x24000) {
-        const char *size = getenv("XBOX_NATIVE_SECTORS");
-        uint64_t frames = size ? _strtoui64(size, NULL, 10) : 0;
+        extern unsigned long long native_disc_sectors(void);
+        uint64_t frames = native_disc_sectors();
         ULONG tray, changes;
         xbox_HalReadSMCTrayState(&tray, &changes);
         NTSTATUS status = STATUS_SUCCESS;
@@ -91,14 +91,18 @@ static void bridge_ExQueryNonVolatileSetting(void)"""),
     }
     fprintf(stderr, "  Kernel data exports: initialized"""),
         ("    xbox_HalReturnToFirmware(routine);", """
-    if (routine == 2 && _wgetenv(L"XBOX_NATIVE_OUT")) {
-        uint32_t page = BRIDGE_MEM32(XBOX_KERNEL_DATA_BASE + KDATA_LAUNCH_DATA_PAGE);
+    /* HalRebootRoutine and HalQuickRebootRoutine both start the console again.
+     * Memory, and so the launch page, survives only the quick one. An empty
+     * file asks the supervisor for the kernel's own boot order. */
+    if ((routine == 1 || routine == 2) && _wgetenv(L"XBOX_NATIVE_OUT")) {
+        uint32_t page = routine == 2 ? BRIDGE_MEM32(XBOX_KERNEL_DATA_BASE + KDATA_LAUNCH_DATA_PAGE) : 0;
+        FILE *out = _wfopen(_wgetenv(L"XBOX_NATIVE_OUT"), L"wb");
+        if (!out) ExitProcess(35);
         if (page) {
             if ((page & 0xfff) || (page & 0x7fffffff) >= 0x04000000u) ExitProcess(35);
-            FILE *out = _wfopen(_wgetenv(L"XBOX_NATIVE_OUT"), L"wb");
-            if (!out || fwrite(XBOX_TO_NATIVE(page), 1, 4096, out) != 4096 ||
-                fclose(out)) ExitProcess(35);
+            if (fwrite(XBOX_TO_NATIVE(page), 1, 4096, out) != 4096) ExitProcess(35);
         }
+        if (fclose(out)) ExitProcess(35);
     }
     xbox_HalReturnToFirmware(routine);"""),
     ]
@@ -109,40 +113,113 @@ static void bridge_ExQueryNonVolatileSetting(void)"""),
     return source
 
 
+def link_source(io):
+    # The object manager ignores case: a title may link b: and open B:.
+    match = "strcmp(g_symlinks[i].link, name) == 0"
+    if io.count(match) != 1:
+        raise ValueError("unexpected symbolic link table")
+    return io.replace(match, "_stricmp(g_symlinks[i].link, name) == 0")
+
+
 def mount_source(path, hal):
+    # The console kernel links CdRom0: to the optical device by itself. Titles
+    # never register it, and the SDK resolves only single drive letters.
+    link = r"""    if (match_prefix(xbox_path, "\\??\\") && xbox_path[4] && xbox_path[5] == ':')"""
+    if path.count(link) != 1:
+        raise ValueError("unexpected symbolic link resolver")
+    path = path.replace(link, r"""    rest = xbox_path + match_prefix(xbox_path, "\\??\\");
+    i = match_prefix(rest, "CdRom0:");
+    if (i) {
+        rest += i;
+        while (*rest == '\\' || *rest == '/') rest++;
+        i = snprintf(out, out_size, "\\Device\\CdRom0\\%s", rest);
+        return i > 0 && (size_t)i < out_size;
+    }
+
+""" + link)
+    include = "static int resolve_symlink("
+    if path.count(include) != 1:
+        raise ValueError("unexpected symbolic link resolver")
+    path = path.replace(include, "const wchar_t *native_disc(void);\n" + include)
     # A mounted optical volume must never replace partition 2.
     rule = "            sub_dir   = s_rules[i].sub_win;"
     if path.count(rule) != 1:
         raise ValueError("unexpected volume resolver")
     path = path.replace(rule, rule + r"""
             if (!_strnicmp(s_rules[i].prefix, "\\Device\\CdRom0", 14)) {
-                const wchar_t *disc = _wgetenv(L"XBOX_NATIVE_DISC");
-                if (disc) {
-                    if (wcslen(disc) + strlen(remainder) + 2 > buf_size ||
-                        strstr(remainder, "..") || strchr(remainder, ':')) return FALSE;
-                    base_dir = disc;
-                }
+                /* An empty or open drive holds no files. */
+                const wchar_t *disc = native_disc();
+                if (!disc || wcslen(disc) + strlen(remainder) + 2 > buf_size ||
+                    strstr(remainder, "..") || strchr(remainder, ':')) return FALSE;
+                base_dir = disc;
             }""")
     function = "ULONG __stdcall xbox_HalReadSMCTrayState("
     if hal.count(function) != 1:
         raise ValueError("unexpected tray query")
     hal = hal.replace(function, """
+/* The supervisor owns the drive and replaces one small file: the tray state,
+ * the disc's sectors and its files. Opens share deletion so it can do that
+ * at any time. An unreadable file keeps the previous state. */
+static SRWLOCK native_drive_lock = SRWLOCK_INIT;
+static ULONG native_drive_state = 0x40, native_drive_changes;
+static unsigned long long native_drive_sectors;
+static wchar_t native_drive_media[1024];
+
+static void native_drive_poll(void)
+{
+    static ULONGLONG next;
+    ULONGLONG now = GetTickCount64();
+    const wchar_t *name = _wgetenv(L"XBOX_NATIVE_DRIVE");
+    if (!name || now < next) return;
+    next = now + 100;
+    HANDLE file = CreateFileW(name, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                              NULL, OPEN_EXISTING, 0, NULL);
+    if (file == INVALID_HANDLE_VALUE) return;
+    char text[4096], *end, *line;
+    DWORD size = 0;
+    BOOL ok = ReadFile(file, text, sizeof(text) - 1, &size, NULL);
+    CloseHandle(file);
+    text[ok ? size : 0] = 0;
+    ULONG state = strtoul(text, &end, 16);
+    unsigned long long sectors = strtoull(end, &end, 10);
+    if (*end != '\\n' || !(line = strchr(end + 1, '\\n'))) return;
+    *line = 0;
+    if (state == native_drive_state) return;
+    if (!MultiByteToWideChar(CP_UTF8, 0, end + 1, -1, native_drive_media, 1024)) return;
+    native_drive_state = state;
+    native_drive_sectors = sectors;
+    ++native_drive_changes;
+    fprintf(stderr, "[DVD] state %lX change %lu\\n", state, native_drive_changes);
+}
+
 static ULONG native_tray(ULONG *changes)
 {
-    static SRWLOCK lock = SRWLOCK_INIT;
-    static ULONG last = 0x40, count;
-    const wchar_t *open = _wgetenv(L"XBOX_NATIVE_TRAY_OPEN");
-    ULONG state = open && GetFileAttributesW(open) != INVALID_FILE_ATTRIBUTES
-                ? 0x10 : (_wgetenv(L"XBOX_NATIVE_DISC") ? 0x60 : 0x40);
-    AcquireSRWLockExclusive(&lock);
-    if (state != last) {
-        ++count;
-        last = state;
-        fprintf(stderr, "[DVD] state %lX change %lu\\n", state, count);
-    }
-    if (changes) *changes = count;
-    ReleaseSRWLockExclusive(&lock);
+    AcquireSRWLockExclusive(&native_drive_lock);
+    native_drive_poll();
+    ULONG state = native_drive_state;
+    if (changes) *changes = native_drive_changes;
+    ReleaseSRWLockExclusive(&native_drive_lock);
     return state;
+}
+
+unsigned long long native_disc_sectors(void)
+{
+    AcquireSRWLockExclusive(&native_drive_lock);
+    native_drive_poll();
+    unsigned long long sectors = native_drive_state == 0x60 ? native_drive_sectors : 0;
+    ReleaseSRWLockExclusive(&native_drive_lock);
+    return sectors;
+}
+
+const wchar_t *native_disc(void)
+{
+    static __declspec(thread) wchar_t media[1024];
+    AcquireSRWLockExclusive(&native_drive_lock);
+    native_drive_poll();
+    BOOL loaded = native_drive_state == 0x60;
+    if (loaded) wcscpy_s(media, 1024, native_drive_media);
+    ReleaseSRWLockExclusive(&native_drive_lock);
+    return loaded ? media : NULL;
 }
 
 """ + function)
