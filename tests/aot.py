@@ -41,8 +41,8 @@ def resolve(code, writable=True):
 
 
 def host(run):
-    """Stand in for sp.Popen: the guest runs to its end as it is started."""
-    def start(command, cwd, env, creationflags):
+    """Require default host scheduling for the initial process and every reboot."""
+    def start(command, cwd, env):
         process = MagicMock()
         process.__enter__.return_value = process
         process.poll.return_value = process.wait.return_value = run(command, cwd, env)
@@ -407,7 +407,7 @@ class Preparation(unittest.TestCase):
                 (bundle / "state").mkdir()
                 lines, hosts, closed = queue.Queue(), [], []
 
-                def start(command, cwd, env, creationflags):
+                def start(command, cwd, env):
                     process = MagicMock()
                     process.__enter__.return_value = process
                     hosts.append(command[0])

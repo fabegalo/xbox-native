@@ -64,10 +64,7 @@ def launch(bundle, images, entry, env, system=None, *, disc=None, lines=None, lo
             env["XBOX_NATIVE_SOURCE"] = str(source)
             env["XBOX_NATIVE_IMAGE"] = image
             print("Console image:", image, flush=True)
-            # Guest threads share one core. Ahead of ordinary background work, a
-            # busy computer does not make them miss the vertical blanks.
-            priority = getattr(sp, "ABOVE_NORMAL_PRIORITY_CLASS", 0)
-            with sp.Popen([str(exe)], cwd=bundle, env=env, creationflags=priority) as child:
+            with sp.Popen([str(exe)], cwd=bundle, env=env) as child:
                 if system and lines and attend(child, drive, lines, load, image.startswith(DISC)):
                     output.unlink(missing_ok=True)
                     env.pop("XBOX_NATIVE_IN", None)
