@@ -7,6 +7,7 @@ import sys
 import tempfile
 
 import prepare
+from bootstrap_cmake import checked_cmake
 
 BIN = Path(__file__).resolve().parent.parent
 TOOLS = BIN / "tools"
@@ -95,7 +96,8 @@ def check():
     prepare.toolchain(SDK)
     for tool in ("tools.xbe_parser", "tools.disasm", "tools.recomp"):
         sp.run([sys.executable, "-I", "-B", "-m", tool, "--help"], check=True, stdout=sp.DEVNULL)
-    for path, version in [(CMAKE, "cmake version"), (TOOLS / "ninja.exe", "1.13.2"),
+    checked_cmake(CMAKE, windows_x64=True)
+    for path, version in [(TOOLS / "ninja.exe", "1.13.2"),
                           (TOOLS / "llvm/bin/clang-cl.exe", "23.1.7")]:
         if version not in sp.check_output([path, "--version"], text=True):
             raise ValueError(f"Unexpected version of {path.name}")

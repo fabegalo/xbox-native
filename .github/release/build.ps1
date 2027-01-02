@@ -21,9 +21,9 @@ Expand-Archive "$tools/ninja.zip" -DestinationPath $ninja
 Get-LockedFile 'https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.7/clang%2Bllvm-23.1.7-x86_64-pc-windows-msvc.tar.xz' "$tools/clang.tar.xz" '3e54d03209f260e806a303304766ce1c8451b931f846fbfb94938416c632eac0'
 Invoke-Checked { 7z x "$tools/clang.tar.xz" "-o$tools" -y }
 Invoke-Checked { tar.exe -xf "$tools/clang.tar" --strip-components=1 -C $llvm }
-Get-LockedFile 'https://github.com/Kitware/CMake/releases/download/v3.31.12/cmake-3.31.12-windows-x86_64.zip' "$tools/cmake.zip" '0c4baa40f28b3f8225eb3fdf6946c987b4fe901403b4eaf2fbbd9378100aaa0c'
-Expand-Archive "$tools/cmake.zip" -DestinationPath $tools
-$env:PATH="$tools/cmake-3.31.12-windows-x86_64/bin;$llvm/bin;$ninja;$env:PATH"
+$cmakeBin = python -B src/aot/bootstrap_cmake.py
+if ($LASTEXITCODE -or !$cmakeBin) { throw 'CMake provisioning failed' }
+$env:PATH="$cmakeBin;$llvm/bin;$ninja;$env:PATH"
 $qt = python .github/release/qt.py kit
 if ($LASTEXITCODE -or !$qt) { throw 'Qt kit missing' }
 Invoke-Checked { cmake --preset win-amd64 "-DNATIVE_VERSION=$env:PROJECT_VERSION" -DXBOX_LAUNCHER=ON "-DCMAKE_PREFIX_PATH=$qt" }

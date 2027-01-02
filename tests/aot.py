@@ -11,6 +11,7 @@ from unittest.mock import MagicMock, Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src/aot"))
 import audio_mmio
+import bootstrap_cmake
 import bridge
 import callbacks
 import handoff
@@ -19,6 +20,24 @@ import discover
 import drive
 import prepare
 import portable
+
+
+class CMakeTools(unittest.TestCase):
+    def test_reject_corrupt_cache_and_bundled_tool_before_execution(self):
+        with tempfile.TemporaryDirectory() as temp:
+            cache = Path(temp)
+            name = f"cmake-{bootstrap_cmake.VERSION}-{bootstrap_cmake.host_asset()}"
+            (cache / name).write_bytes(b"corrupt")
+            with patch("bootstrap_cmake.urllib.request.urlopen") as fetch:
+                with self.assertRaisesRegex(RuntimeError, "SHA-256 mismatch"):
+                    bootstrap_cmake.ensure_cmake(cache)
+                fetch.assert_not_called()
+            exe = cache / "cmake.exe"
+            exe.write_bytes(b"corrupt")
+            with patch("bootstrap_cmake.subprocess.check_output") as execute:
+                with self.assertRaisesRegex(ValueError, "Invalid CMake binary"):
+                    bootstrap_cmake.checked_cmake(exe, windows_x64=True)
+                execute.assert_not_called()
 
 
 def sequence(address, pointer, posted):

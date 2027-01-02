@@ -12,6 +12,7 @@ import sys
 import tempfile
 import time
 
+from bootstrap_cmake import checked_cmake, ensure_cmake
 from disc import component, modules, unpack
 from handoff import DISC, SYSTEM, address, launch, requested
 from discover import complete_frames, generate
@@ -292,6 +293,9 @@ def prepare(args, setup=None):
         raise ValueError("invalid XBE identity")
     if work.exists():
         raise FileExistsError(work)
+    # Installed packages supply the bundled executable. Only a developer checkout
+    # without an explicit path may provision the official toolchain.
+    args.cmake = checked_cmake(args.cmake, windows_x64=True) if args.cmake else ensure_cmake()
     if setup:
         setup()
     work.mkdir(parents=True, exist_ok=False)
@@ -366,7 +370,7 @@ def main(setup=None, installed=None):
     else:
         prep.add_argument("--sdk", type=Path, required=True)
         prep.add_argument("--cli", type=Path, required=True)
-        prep.add_argument("--cmake", default="cmake")
+        prep.add_argument("--cmake", type=Path, help="explicit path to the pinned Windows x64 Kitware binary")
     prep.add_argument("--module", action="append", default=[], help="select a secondary XBE instead of preparing all of them")
     prep.add_argument("--seconds", type=int, choices=range(5, 61), metavar="5..60", default=18,
                       help="probe duration (disc loaders writing cache may run for up to 180 s)")

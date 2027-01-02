@@ -21,9 +21,10 @@ A prévia v0.9.0 abre uma janela de comandos. Extraia o ZIP completo, abra `xbox
 
 ## Compilar o projeto
 
-Use CMake 3.20 ou superior e um compilador C++20. No Linux, instale também o pacote de desenvolvimento do OpenSSL (libcrypto 1.1 ou superior). Na raiz do repositório, com um gerador de configuração única como o Ninja, execute
+Use um compilador C++20 e Python 3.12+. O script verifica o CMake e o CTest 4.5.2 da Kitware em `.local/toolchains`. No PowerShell do Windows, execute `$env:PATH = "$(python src/aot/bootstrap_cmake.py);$env:PATH"` antes dos comandos do CMake. No Linux, instale também o pacote de desenvolvimento do OpenSSL (libcrypto 1.1 ou superior). Na raiz do repositório, com um gerador de configuração única como o Ninja, execute
 
 ```sh
+cmake_bin="$(python3 src/aot/bootstrap_cmake.py)" && export PATH="$cmake_bin:$PATH"
 cmake -S . -B .local/build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build .local/build
 ctest --test-dir .local/build --output-on-failure

@@ -21,9 +21,10 @@ The v0.9.0 preview opens a command window. Extract the complete ZIP, open `xbox-
 
 ## Build from source
 
-Use CMake 3.20 or newer and a C++20 compiler. Linux also needs the OpenSSL development package (libcrypto 1.1 or newer). From the repository root, with a single-configuration generator such as Ninja, run
+Use a C++20 compiler and Python 3.12+. The bootstrap verifies Kitware CMake and CTest 4.5.2 in the private `.local/toolchains` cache. On Windows PowerShell, run `$env:PATH = "$(python src/aot/bootstrap_cmake.py);$env:PATH"` before the CMake commands. Linux also needs the OpenSSL development package (libcrypto 1.1 or newer). From the repository root, with a single-configuration generator such as Ninja, run
 
 ```sh
+cmake_bin="$(python3 src/aot/bootstrap_cmake.py)" && export PATH="$cmake_bin:$PATH"
 cmake -S . -B .local/build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build .local/build
 ctest --test-dir .local/build --output-on-failure

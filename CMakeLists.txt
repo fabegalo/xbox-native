@@ -71,7 +71,8 @@ if(WIN32 AND XBOX_PIN_LLVM)
     install(DIRECTORY "${cmake_bin}/../share/" DESTINATION bin/tools/cmake/share
             PATTERN "Help" EXCLUDE PATTERN "Vim" EXCLUDE)
     install(DIRECTORY "${cmake_bin}/../doc/cmake/" DESTINATION bin/tools/licenses/cmake
-            FILES_MATCHING PATTERN "Copyright.txt")
+            FILES_MATCHING PATTERN "Copyright.txt" PATTERN "LICENSE.rst" PATTERN "LICENSE"
+            PATTERN "NOTICE" PATTERN "COPYING" PATTERN "html" EXCLUDE)
     install(PROGRAMS "${llvm_bin}/clang-cl.exe" "${llvm_bin}/lld-link.exe"
             "${llvm_bin}/llvm-lib.exe" "${llvm_bin}/llvm-mt.exe" "${llvm_bin}/llvm-rc.exe"
             DESTINATION bin/tools/llvm/bin)

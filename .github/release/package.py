@@ -21,6 +21,9 @@ required = ["LICENSE", "README.md", "README.pt-BR.md", "msvcp140.dll", "vcruntim
             "platforms/qwindows.dll", "platforms/qoffscreen.dll", "tools/licenses/Qt/SOURCES.txt",
             "tools/licenses/Qt/qtbase/LGPL-3.0-only.txt", "python/python.exe", "python/LICENSE.txt", "python/python314.zip", "aot/portable.py",
             "tools/ninja.exe", "tools/llvm/bin/clang-cl.exe", "tools/cmake/bin/cmake.exe",
+            "aot/bootstrap_cmake.py", "tools/cmake/share/cmake-4.5/Modules/CMake.cmake",
+            "tools/licenses/cmake/LICENSE.rst", "tools/licenses/cmake/cmcppdap/NOTICE",
+            "tools/licenses/cmake/cmrapidhash/LICENSE",
             "tools/licenses/Clang.txt", "tools/licenses/LLVM.txt", "tools/licenses/Ninja.txt",
             "tools/licenses/Capstone.txt", f"{sdk}/NOTICE", f"{sdk}/LICENSE"]
 for item in required:
@@ -98,7 +101,7 @@ portable.configure()
 work = Path.cwd() / "AOT probe"
 (work / "gen").mkdir(parents=True)
 for name in ("missing", "observed", "kernel_bridge", "xbox_memory_layout",
-             "kernel_hal", "kernel_path", "d3d11_host_win32", "nv2a_pb_d3d11"):
+             "kernel_hal", "kernel_path", "kernel_io", "d3d11_host_win32", "nv2a_pb_d3d11"):
     (work / (name + ".c")).touch()
 subprocess.run([portable.CMAKE, *prepare.configure(portable.SDK, work)], check=True)
 """)
