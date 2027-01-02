@@ -59,6 +59,6 @@ No Windows x64, o **xbox-launcher.exe** mantém uma biblioteca dos seus discos, 
 
 Estar identificado ou preparado não significa que o jogo seja jogável. A primeira preparação oferece o instalador da Microsoft quando faltam as ferramentas C++ do Visual Studio 2022.
 
-Para compilar, instale o kit Qt 6 fixado com `python .github/release/qt.py kit` (exige o 7-Zip no `PATH`) e passe o caminho impresso em `CMAKE_PREFIX_PATH`. `-DXBOX_LAUNCHER=ON` exige o launcher e `OFF` o ignora; por padrão, ele é compilado quando o CMake encontra o Qt 6.5 ou superior. Em um checkout, instale a build `win-amd64` em `.local/install` para ter as ferramentas de preparação.
+Para compilar, instale o kit Qt 6.12.1 fixado com `python .github/release/qt.py kit` (exige o 7-Zip no `PATH`) e passe o caminho impresso em `CMAKE_PREFIX_PATH`. `-DXBOX_LAUNCHER=ON` exige o launcher e `OFF` o ignora; por padrão, ele é compilado quando o CMake encontra o Qt 6.5 ou superior. Em um checkout, instale a build `win-amd64` em `.local/install` para ter as ferramentas de preparação.
 
 [Estado do projeto](STATUS.md) · [BSD 3-Clause](LICENSE)

@@ -31,6 +31,11 @@ Invoke-Checked { cmake --build --preset win-amd64 --parallel 3 }
 Invoke-Checked { ctest --preset win-amd64 --no-tests=error }
 Invoke-Checked { cmake --install .local/build/win-amd64 --config Release --prefix .local/install }
 Move-Item -LiteralPath .local/install/bin -Destination $dest
+# A reused CMake cache can still deploy an older Qt installation.
+$qtVersion = (Get-Item -LiteralPath "$qt/bin/Qt6Core.dll").VersionInfo.FileVersion
+foreach ($dll in Get-ChildItem -LiteralPath $dest -Filter 'Qt6*.dll' -File) {
+    if ($dll.VersionInfo.FileVersion -ne $qtVersion) { throw "Expected Qt $qtVersion in $($dll.Name)" }
+}
 # Install the redistributable release CRT from the same compiler installation.
 $runtime = Join-Path $env:VCToolsRedistDir 'x64/Microsoft.VC143.CRT'
 if (!(Test-Path "$runtime/msvcp140.dll")) { throw 'Redistributable CRT missing' }

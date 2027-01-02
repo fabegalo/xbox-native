@@ -1,6 +1,6 @@
 """Pinned Qt 6 for the desktop launcher (Windows x64).
 
-  qt.py kit               install the kit in .local/qt/msvc2022_64 and print its path
+  qt.py kit               install the kit in .local/qt/<version>/msvc2022_64 and print its path
   qt.py licenses <dest>   write the license texts, attributions and source offer of the shipped Qt
 
 Every archive comes from download.qt.io and is checked against its SHA-256 before use.
@@ -13,25 +13,25 @@ import sys
 import tarfile
 import urllib.request
 
-VERSION = "6.8.3"
+VERSION = "6.12.1"
 QT = Path(__file__).resolve().parents[2] / ".local/qt"
-KIT = "https://download.qt.io/online/qtsdkrepository/windows_x86/desktop/qt6_683/qt6_683"
-SOURCES = f"https://download.qt.io/archive/qt/6.8/{VERSION}/submodules"
+KIT = "https://download.qt.io/online/qtsdkrepository/windows_x86/desktop/qt6_6121/qt6_6121_msvc2022_64"
+SOURCES = f"https://download.qt.io/archive/qt/6.12/{VERSION}/submodules"
 KIT_ARCHIVES = {
-    "qtbase": ("qt.qt6.683.win64_msvc2022_64/6.8.3-0-202503201308qtbase-Windows-Windows_11_23H2-MSVC2022-Windows-Windows_11_23H2-X86_64.7z",
-        "41688269fac0565db956c66d9eecae777d16197e0c02cd81b88640c1f5d73d3f"),
-    "qtdeclarative": ("qt.qt6.683.win64_msvc2022_64/6.8.3-0-202503201308qtdeclarative-Windows-Windows_11_23H2-MSVC2022-Windows-Windows_11_23H2-X86_64.7z",
-        "c2f9f481bf6e8fb004530f20b820fbc77d4ee6dcca24d1ea1d1863d99c5dabf1"),
-    "qtsvg": ("qt.qt6.683.win64_msvc2022_64/6.8.3-0-202503201308qtsvg-Windows-Windows_11_23H2-MSVC2022-Windows-Windows_11_23H2-X86_64.7z",
-        "48d1d798894cbf8696a0010fcfdeafea652b35159c56ea2060ee85ce3d0048f7"),
-    "qtimageformats": ("qt.qt6.683.addons.qtimageformats.win64_msvc2022_64/6.8.3-0-202503201308qtimageformats-Windows-Windows_11_23H2-MSVC2022-Windows-Windows_11_23H2-X86_64.7z",
-        "55f4d6aeb3270da0d3f88318e704aadf73dbd4c64b6dd17811cc5988062a5cd0"),
+    "qtbase": ("qt.qt6.6121.win64_msvc2022_64/6.12.1-0-202611180427qtbase-Windows-Windows_11_24H2-MSVC2022-Windows-Windows_11_24H2-X86_64.7z",
+        "7e96dac9569f350c4e328be9f4a53ed18175ebfeec3e997cdd16832582ceb71e"),
+    "qtdeclarative": ("qt.qt6.6121.win64_msvc2022_64/6.12.1-0-202611180427qtdeclarative-Windows-Windows_11_24H2-MSVC2022-Windows-Windows_11_24H2-X86_64.7z",
+        "00e0c3b59893fdb19379a50d695a795ba0264c5038c99b6f291f5b42752ebbe1"),
+    "qtsvg": ("qt.qt6.6121.win64_msvc2022_64/6.12.1-0-202611180427qtsvg-Windows-Windows_11_24H2-MSVC2022-Windows-Windows_11_24H2-X86_64.7z",
+        "a45551f4e5876ad1b2cd8d969967f78f5040f3c31cf9991892a3da130b8ee739"),
+    "qtimageformats": ("qt.qt6.6121.addons.qtimageformats.win64_msvc2022_64/6.12.1-0-202611180427qtimageformats-Windows-Windows_11_24H2-MSVC2022-Windows-Windows_11_24H2-X86_64.7z",
+        "5f757033000aba6f7e60b0886333c2baf8fd81b94be0f4d7bd48e4732b094612"),
 }
 SOURCE_ARCHIVES = {
-    "qtbase": "56001b905601bb9023d399f3ba780d7fa940f3e4861e496a7c490331f49e0b80",
-    "qtdeclarative": "1f03a2b8f5588b4face7da87926e9b2c1372b3a32157c52df07a75067a9db1af",
-    "qtsvg": "35eb516460f00f264eb504baa253432384351cf23fb9980a5857190e8deef438",
-    "qtimageformats": "049bfb99845e4801672aca07c3c4fc4c140f932a3a33faa899419579e33ef1c8",
+    "qtbase": "cd837bb9fd631e20439a04eaa0c2f252f19ad92fdf5adf10229d0fbc2fab2d53",
+    "qtdeclarative": "91853e52d7ba958bfd85ea46b5efcf4a3b28b02e7bcd0e7c97a7b797ed6d1ecc",
+    "qtsvg": "6a7157a9a0556a129ae6582c7fbe57a0d6c0b83083cfcbd38d5d4a93b30c46e1",
+    "qtimageformats": "20a40732228cf0734c5b2335d4a816c1cab97dcdcc6d13073c0b1065e1c6c608",
 }
 
 
@@ -57,23 +57,31 @@ def fetch(url, digest):
     return path
 
 
+def check_kit(prefix):
+    config = prefix / "lib/cmake/Qt6/Qt6ConfigVersionImpl.cmake"
+    if not config.is_file() or f'set(PACKAGE_VERSION "{VERSION}")' not in config.read_text():
+        raise ValueError(f"Expected Qt {VERSION} in {prefix}")
+    for file in ("lib/cmake/Qt6/Qt6Config.cmake", "bin/Qt6Quick.dll", "bin/Qt6Svg.dll", "plugins/imageformats/qwebp.dll"):
+        if not (prefix / file).is_file():
+            raise ValueError(f"Incomplete Qt kit: missing {file}")
+
+
 def kit():
-    prefix = QT / "msvc2022_64"
-    if (prefix / "lib/cmake/Qt6/Qt6Config.cmake").is_file():
+    prefix = QT / VERSION / "msvc2022_64"
+    if prefix.exists():
+        check_kit(prefix)
         return prefix
     # LZMA 7z archives: the tar of Windows Server 2022 lacks that codec, 7-Zip reads them everywhere.
     sevenzip = shutil.which("7z")
     if not sevenzip:
         raise SystemExit("7-Zip (7z) is required on PATH to extract Qt")
-    extracted = QT / "msvc2022_64.extract"
+    extracted = prefix.with_suffix(".extract")
     shutil.rmtree(extracted, ignore_errors=True)
     extracted.mkdir(parents=True)
     for name, digest in KIT_ARCHIVES.values():
         subprocess.run([sevenzip, "x", "-y", "-bso0", "-bsp0", f"-o{extracted}", fetch(f"{KIT}/{name}", digest)],
                        check=True, timeout=900)
-    if not (extracted / "lib/cmake/Qt6/Qt6Config.cmake").is_file():
-        raise ValueError("Unexpected Qt archive layout")
-    shutil.rmtree(prefix, ignore_errors=True)
+    check_kit(extracted)
     extracted.replace(prefix)
     return prefix
 
