@@ -1,6 +1,8 @@
 """Synthetic launcher test content: header-only XBEs, a minimal XDVDFS image, an extracted
 game with a secondary executable and ROM-sized files. None of it is console software; it
 only exercises identification."""
+import json
+import locale
 import shutil
 import struct
 import sys
@@ -38,11 +40,17 @@ def xdvdfs(executable):
     return bytes(data) + padded
 
 
+# A saved language other than the system's shows whether the window applies it at start.
+def settings(root):
+    language = 'en' if (locale.getlocale()[0] or '').lower().startswith(('pt', 'portuguese')) else 'pt-BR'
+    (root / 'data').mkdir(parents=True)
+    (root / 'data/settings.json').write_text(json.dumps({'schema': 1, 'language': language, 'downloadCovers': False}), encoding='utf-8')
+
+
 if __name__ == '__main__':
     root = Path(sys.argv[1])
     shutil.rmtree(root, ignore_errors=True)
-    (root / 'data').mkdir(parents=True)
-    (root / 'data/settings.json').write_text('{"schema":1,"downloadCovers":false}', encoding='utf8')
+    settings(root)
     games, bios = root / 'content/games', root / 'content/bios'
     dashboard = bios / 'dashboards/1.0-test/C'
     extracted = games / 'Launcher Folder (Japan)'
